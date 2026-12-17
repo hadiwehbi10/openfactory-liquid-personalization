@@ -9,6 +9,7 @@ from openfactory.apps.ofa_flask_app import OpenFactoryFlaskApp
 from openfactory.kafka import KSQLDBClient
 
 from liquid_personalization_app.recipe import calculate_recipe
+from liquid_personalization_app.r4_review import R4Review
 from liquid_personalization_app.station import get_station_backend
 from liquid_personalization_app.station.base import StationUnavailable
 
@@ -89,6 +90,11 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
             real and os.getenv("STATION_COMMANDS_ENABLED", "").strip().lower() == "true"
         )
 
+        review = None
+        if real and os.getenv("UNLOADED_R4_REVIEW") == "1":
+            enabled = False  # No broad permission, even if misconfigured.
+            review = R4Review()
+
         @self.app.get("/playground")
         def playground() -> str:
             return render_template("playground/index.html", station_mode=mode)
@@ -96,14 +102,17 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
         @self.app.get("/api/playground/state")
         def playground_state():
             snapshot = get_station_backend().get_state()
-            response = jsonify(**snapshot, station_mode=mode, commands_enabled=enabled)
+            response = jsonify(**snapshot, station_mode=mode, commands_enabled=enabled,
+                               r4_review=review.status() if review else None)
             response.headers["Cache-Control"] = "no-store"
             return response
 
         def command(action: str):
-            if not enabled:
+            if not enabled and review is None:
                 return jsonify(error="Station is monitoring only"), 403
             try:
+                if review is not None:
+                    return review.command(action, get_station_backend)
                 # Only the four routes below select an action.
                 snapshot = getattr(get_station_backend(), action)()
             except StationUnavailable:

@@ -1,5 +1,11 @@
 
+// Only the operator link carries a short-lived, single-use bench key.
+// Keep it out of requests for HTML, server access logs and browser history.
+const reviewKey = /^#r4=([a-f0-9]{64})$/.exec(window.location.hash || "")?.[1];
+if (reviewKey) window.history.replaceState(null, "", window.location.pathname);
+
 const state = {
+  r4Review: null,
   conveyorRunning: false,
   stopperEngaged: false,
   sensor1Detected: false,
@@ -54,6 +60,7 @@ async function request(url, options = {}) {
     const response = await fetch(
       window.location.pathname.replace(/\/playground\/?$/, "") + url,
       {
+        headers: reviewKey ? { "X-R4-Review": reviewKey } : {},
         method: options.method || "GET",
         cache: "no-store",
         signal: controller.signal,
@@ -114,11 +121,30 @@ function updateControls() {
     elements.engageStopperButton, elements.releaseStopperButton,
   ]) button.disabled = blocked;
 
+  if (state.r4Review) {
+    elements.startConveyorButton.disabled = elements.stopConveyorButton.disabled = true;
+    elements.engageStopperButton.disabled = !connected || state.sending ||
+      state.r4Review !== "ready" || state.conveyorRunning || state.stopperEngaged;
+    elements.releaseStopperButton.disabled = !connected || state.sending ||
+      state.r4Review !== "engaged";
+  }
+
   const notice = document.getElementById("stationNotice");
   if (!notice || !state.realMode) return;
   if (!connected) {
     notice.textContent = "No live OPTA data. Equipment may still move. Keep clear and follow the lab shutdown procedure.";
   } else {
+    if (state.r4Review) {
+      const messages = {
+        ready: "Unloaded R4 only. Keep both actuators isolated. Click Engage once, then Release.",
+        engaged: "Click Release now. The server attempts release after 5 seconds. R4 can remain on if the connection fails.",
+        ending: "Requesting release. Keep both loads isolated.",
+        finished: "Release requested. Verify the R4 indicator independently. Keep both loads isolated.",
+        unknown: "R4 state unknown. Keep both loads isolated. Do not repeat the test.",
+      };
+      notice.textContent = messages[state.r4Review] || "Check closed.";
+      return;
+    }
     notice.textContent = (state.commandsEnabled ? "" : "Monitoring only. ") +
       "R2 and R4 show reported relay states. Physical movement and position are unverified.";
   }
@@ -137,7 +163,8 @@ function applyServerState(serverState) {
     throw new Error("Incomplete station readings");
   }
   state.optaAvailable = availability === "AVAILABLE";
-  state.commandsEnabled = serverState.commands_enabled === true;
+  state.r4Review = state.realMode && reviewKey ? serverState.r4_review : null;
+  state.commandsEnabled = !reviewKey && serverState.commands_enabled === true;
   state.online = true;
 
   document.getElementById("optaAvailability").textContent =
@@ -277,6 +304,10 @@ async function sendCommand(button, path, label) {
   try {
     await request("/api/playground/" + path, { method: "POST" });
     if (state.realMode) {
+      if (state.r4Review) {
+        state.r4Review = path === "stopper/engage" ? "engaged" : "finished";
+        void refreshLiveState();
+      }
       addEvent(label + " request submitted", "Physical operation not independently verified.");
     } else {
       addEvent(label, "Simulation command accepted.");
