@@ -3,7 +3,7 @@
 # command requests or gateway lifecycle changes on workspace open.
 set -euo pipefail
 app=liquid-personalization-app
-base="http://127.0.0.1/$app"
+base="http://localhost/$app"
 fail() { echo "Lab websites unavailable. $*" >&2; exit 1; }
 
 for attempt in {1..30}; do

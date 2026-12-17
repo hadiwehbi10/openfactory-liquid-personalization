@@ -32,6 +32,8 @@ case "$1" in
 esac
 """)
     stub("curl", """
+# The external Traefik router requires a localhost Host header.
+[[ "${!#}" == http://localhost/liquid-personalization-app/* ]] || exit 2
 case "${!#}" in
   */health) echo '{"status":"ok"}' ;;
   */playground/state) echo '{"station_mode":"real","commands_enabled":false,"opta_availability":"UNAVAILABLE"}' ;;
@@ -71,6 +73,7 @@ def test_readiness_streak_restarts_after_failure(tmp_path):
     assert "start liquid-personalization-app" in calls
     assert "start opcua-gateway" not in calls
     assert "UNAVAILABLE" in result.stdout
+    assert "http://localhost/liquid-personalization-app/playground" in result.stdout
 
 
 def test_repeat_launch_leaves_running_services_alone(tmp_path):
