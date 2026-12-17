@@ -15,8 +15,8 @@ from urllib.request import urlopen
 APP = "liquid-personalization-app"
 URL = "http://localhost/" + APP
 ROOT = Path(__file__).resolve().parents[1]
-BACKUP = APP + "-before-playground-v2"
-IMAGE = APP + ":playground-v2"
+BACKUP = APP + "-before-playground-v3"
+IMAGE = APP + ":playground-v3"
 
 
 def docker(*args, data=None):
@@ -63,7 +63,7 @@ def install(current):
         return
     # The initial offline deployment used an image ID instead of its tag.
     baseline = APP + ":monitoring-v1"
-    previous = APP + ":r4-review-v1" if cfg["Image"] == APP + ":r4-review-v1" else baseline
+    previous = cfg["Image"] if cfg["Image"] in {APP + ":r4-review-v1", APP + ":playground-v2"} else baseline
     require(BACKUP not in docker("ps", "-a", "--format", "{{.Names}}").splitlines(),
             "Backup exists. Check the deployment.")
     require(docker("image", "inspect", "-f", "{{.Id}}", previous) == current["Image"],

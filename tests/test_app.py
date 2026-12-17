@@ -46,3 +46,12 @@ def test_create_order_generates_virtual_work_order() -> None:
     assert b"Blue" in response.data
     assert b"Base / Clear" in response.data
     assert b"Create personalized product order" in response.data
+
+def test_only_simulation_accepts_preview_percent(monkeypatch):
+    monkeypatch.setenv("STATION_MODE", "real")
+    client = create_app(test_mode=True).app.test_client()
+    for query, expected in [("mode=simulation&speed=32", 32), ("mode=simulation&speed=1", 1),
+                            ("mode=simulation&speed=101", 40), ("mode=simulation&speed=-3", 40),
+                            ("mode=simulation&speed=invalid", 40), ("mode=lab&speed=80", 0)]:
+        html = client.get("/playground?" + query).get_data(as_text=True)
+        assert f'id="speedValue">{expected}%</strong>' in html

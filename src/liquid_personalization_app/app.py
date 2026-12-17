@@ -98,7 +98,11 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
         @self.app.get("/playground")
         def playground() -> str:
             practice = request.args.get("mode") == "simulation"
+            # A preview may seed the local animation only. Never restore a lab command.
+            speed = request.args.get("speed", type=int) if practice else None
+            initial_speed = (speed if speed and 1 <= speed <= 100 else 40) if practice else 0
             return render_template("playground/index.html", practice=practice, has_lab=real,
+                                   initial_speed=initial_speed,
                                    station_mode="simulation" if practice else mode)
 
         @self.app.get("/api/playground/state")

@@ -258,3 +258,22 @@ test('local bottle sequence and manual controls never call the station API', () 
   assert.equal(get('stopperStatus').textContent, 'Released');
   assert.equal(calls, 0);
 });
+
+test('PWM preview changes only the local simulation link, even with R4 review active', () => {
+  const {context, get, apply} = dashboard();
+  apply({...readings, conveyor_running:false, stopper_engaged:false, opta_availability:'AVAILABLE',
+    commands_enabled:false, r4_review:'ready'});
+  let calls = 0;
+  context.fetch = () => { calls++; };
+  const slider = get('speed');
+  slider.addEventListener = (name, fn) => { slider[name] = fn; };
+  vm.runInContext('bindDutyPreview(document.getElementById("speed"), document.getElementById("speedValue"), document.getElementById("previewDetail"), document.getElementById("practiceLink"))', context);
+  for (const value of ['1', '35', '100', '0']) {
+    slider.value = value;
+    slider.input();
+    assert.equal(get('speedValue').textContent, value + '%');
+    assert.equal(get('practiceLink').href, '?mode=simulation' + (value === '0' ? '' : '&speed=' + value));
+    assert.equal(get('startConveyorButton').disabled, true);
+  }
+  assert.equal(calls, 0);
+});

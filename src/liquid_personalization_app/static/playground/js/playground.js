@@ -19,6 +19,29 @@ if (practice) {
   } catch {}
 }
 
+// The Lab slider has no station binding. Only the Simulation link receives it.
+function bindDutyPreview(slider, label, detail, link) {
+  function preview() {
+    const duty = Number(slider.value);
+    if (!Number.isInteger(duty) || duty < 0 || duty > 100) return;
+    label.textContent = duty + "%";
+    detail.textContent = duty
+      ? "Select Simulation to try " + duty + "% on the virtual belt."
+      : "Choose a percentage to try in Simulation.";
+    link.href = "?mode=simulation" + (duty ? "&speed=" + duty : "");
+  }
+  slider.value = "0";
+  preview();
+  slider.addEventListener("input", preview);
+  slider.disabled = false;
+}
+if (!practice && document.body.dataset.stationMode === "real") {
+  const link = document.getElementById("practiceLink");
+  const detail = document.getElementById("previewDetail");
+  if (detail && link) bindDutyPreview(document.getElementById("speed"),
+    document.getElementById("speedValue"), detail, link);
+}
+
 const state = {
   r4Review: null,
   cycle: null,

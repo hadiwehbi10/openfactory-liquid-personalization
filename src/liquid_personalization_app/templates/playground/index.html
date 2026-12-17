@@ -8,7 +8,7 @@
 
   <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='playground/css/playground.css', v='station4') }}"
+    href="{{ url_for('static', filename='playground/css/playground.css', v='station5') }}"
   >
 </head>
 
@@ -606,11 +606,11 @@
             <div>
 
               <strong>
-                Conveyor Speed
+                {{ "Conveyor Speed" if practice else "Conveyor PWM preview" }}
               </strong>
 
               <span>
-                Variable-speed interface
+                {{ "Virtual belt" if practice else "Duty cycle only" }}
               </span>
 
             </div>
@@ -619,7 +619,7 @@
 
 
           <div class="pending-chip">
-            {{ "Simulated" if practice else "Hardware Pending" }}
+            {{ "Simulated" if practice else "Preview only" }}
           </div>
 
 
@@ -627,14 +627,14 @@
 
             <input
               type="range"
-              id="speed" aria-label="Conveyor speed"
-              min="10"
+              id="speed" aria-label="{{ 'Simulated conveyor speed' if practice else 'PWM duty preview only' }}"
+              min="{{ 1 if practice else 0 }}"
               max="100"
-              value="40"
+              value="{{ initial_speed }}"
               {% if not practice %}disabled{% endif %}
             >
 
-            <strong id="speedValue">40%</strong>
+            <strong id="speedValue">{{ initial_speed }}%</strong>
 
           </div>
 
@@ -650,7 +650,7 @@
           {% if practice %}
           Start the belt to move a bottle. Engage the stopper before Sensor 2 to hold it there.
           {% else %}
-          Physical speed control is pending validation of the motor driver.
+          <span>No signal is sent to the motor. <span id="previewDetail">Choose a percentage to try in Simulation.</span></span>
           {% endif %}
 
         </div>
@@ -973,9 +973,9 @@
   </main>
 
 
-  <script src="{{ url_for('static', filename='playground/js/playground.js', v='station4') }}"></script>
+  <script src="{{ url_for('static', filename='playground/js/playground.js', v='station5') }}"></script>
   {% if practice %}
-  <script src="{{ url_for('static', filename='playground/js/practice.js', v='station4') }}"></script>
+  <script src="{{ url_for('static', filename='playground/js/practice.js', v='station5') }}"></script>
   {% endif %}
 
 </body>
