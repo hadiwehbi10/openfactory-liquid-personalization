@@ -3112,3 +3112,14 @@ button {
   cursor: not-allowed;
   pointer-events: none;
 }
+
+.mode-option {
+  font-size: .85rem;
+  text-align: center;
+  text-decoration: none;
+}
+.mode-option[inert] { opacity: .5; }
+[data-practice="1"] .speed-interface input { opacity: 1; }
+[data-practice="1"] .bottle { right: auto; transform: translateX(-50%); }
+[data-practice="1"] .is-running :is(.roller, .belt-inner) { animation-duration: var(--cycle); }
+.detecting .sensor-indicator { background: #16d59c; box-shadow: 0 0 12px #16d59c; }

@@ -1,11 +1,27 @@
-
-// Only the operator link carries a short-lived, single-use bench key.
-// Keep it out of requests for HTML, server access logs and browser history.
-const reviewKey = /^#r4=([a-f0-9]{64})$/.exec(window.location.hash || "")?.[1];
-if (reviewKey) window.history.replaceState(null, "", window.location.pathname);
+// A review link only unlocks the lab tab. Simulation sends no requests.
+const practice = document.body.dataset.practice === "1";
+const sessionName = "liquid.unloadedR4";
+let reviewKey = null;
+if (!practice && window.location.search === "?review=1") {
+  const incoming = /^#r4=([a-f0-9]{64})$/.exec(window.location.hash || "")?.[1];
+  if (incoming) {
+    window.history.replaceState(null, "", window.location.pathname + "?review=1");
+    reviewKey = incoming;
+    try { sessionStorage.setItem(sessionName, incoming); } catch {}
+  } else {
+    try { reviewKey = sessionStorage.getItem(sessionName); } catch {}
+  }
+}
+if (practice) {
+  try {
+    if (sessionStorage.getItem(sessionName) && document.getElementById("labLink"))
+      document.getElementById("labLink").href = "?review=1";
+  } catch {}
+}
 
 const state = {
   r4Review: null,
+  cycle: null,
   conveyorRunning: false,
   stopperEngaged: false,
   sensor1Detected: false,
@@ -54,13 +70,14 @@ const elements = {
 // ==========================================================
 
 async function request(url, options = {}) {
+  if (practice) throw new Error("Local simulation has no hardware API");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const response = await fetch(
       window.location.pathname.replace(/\/playground\/?$/, "") + url,
       {
-        headers: reviewKey ? { "X-R4-Review": reviewKey } : {},
+        headers: reviewKey ? { "X-R4-Review": reviewKey, "X-R4-Cycle": state.cycle || "" } : {},
         method: options.method || "GET",
         cache: "no-store",
         signal: controller.signal,
@@ -129,6 +146,8 @@ function updateControls() {
       state.r4Review !== "engaged";
   }
 
+  const switcher = document.getElementById("practiceLink");
+  if (switcher) switcher.inert = state.sending || ["engaged", "releasing"].includes(state.r4Review);
   const notice = document.getElementById("stationNotice");
   if (!notice || !state.realMode) return;
   if (!connected) {
@@ -136,13 +155,17 @@ function updateControls() {
   } else {
     if (state.r4Review) {
       const messages = {
-        ready: "Unloaded R4 only. Keep both actuators isolated. Click Engage once, then Release.",
+        ready: "Unloaded R4 ready. Keep both loads isolated. Engage, check the indicator, then Release.",
         engaged: "Click Release now. The server attempts release after 5 seconds. R4 can remain on if the connection fails.",
-        ending: "Requesting release. Keep both loads isolated.",
-        finished: "Release requested. Verify the R4 indicator independently. Keep both loads isolated.",
+        releasing: "Waiting for R4 off. Check the indicator before the next cycle.",
+
         unknown: "R4 state unknown. Keep both loads isolated. Do not repeat the test.",
       };
       notice.textContent = messages[state.r4Review] || "Check closed.";
+      return;
+    }
+    if (reviewKey) {
+      notice.textContent = "R4 session closed. Monitoring only.";
       return;
     }
     notice.textContent = (state.commandsEnabled ? "" : "Monitoring only. ") +
@@ -163,6 +186,7 @@ function applyServerState(serverState) {
     throw new Error("Incomplete station readings");
   }
   state.optaAvailable = availability === "AVAILABLE";
+  state.cycle = serverState.r4_cycle || null;
   state.r4Review = state.realMode && reviewKey ? serverState.r4_review : null;
   state.commandsEnabled = !reviewKey && serverState.commands_enabled === true;
   state.online = true;
@@ -299,13 +323,17 @@ function addEvent(title, description) {
 // response (even a successful one) never changes a real relay indicator.
 async function sendCommand(button, path, label) {
   if (state.sending || button.disabled) return;
+  if (practice) {
+    practiceCommand(path, label);
+    return;
+  }
   state.sending = true;
   updateControls();
   try {
     await request("/api/playground/" + path, { method: "POST" });
     if (state.realMode) {
       if (state.r4Review) {
-        state.r4Review = path === "stopper/engage" ? "engaged" : "finished";
+        state.r4Review = path === "stopper/engage" ? "engaged" : "releasing";
         void refreshLiveState();
       }
       addEvent(label + " request submitted", "Physical operation not independently verified.");
@@ -447,5 +475,7 @@ async function refreshLiveState() {
 // ==========================================================
 
 updateControls();
-refreshLiveState();
-setInterval(refreshLiveState, 500);
+if (!practice) {
+  refreshLiveState();
+  setInterval(refreshLiveState, 500);
+}

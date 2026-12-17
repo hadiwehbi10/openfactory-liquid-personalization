@@ -523,10 +523,17 @@ The objective is to evaluate distributed manufacturing control using reproducibl
 **Research context:** Concordia University — MASc Mechanical Engineering.
 
 **Current stage:** Physical OPC UA integration, manual supervisory control, firmware documentation, and experimental baseline development.
-### Unloaded R4 check through OpenFactory
 
-Only for the isolated lab fixture. Keep the stopper physically disconnected and both actuator circuits isolated throughout, including after any failure. The former connection loss with the loaded stopper is unresolved. This check cannot validate loaded operation, wiring, or physical release.
+### Using the playground
 
-From this folder inside the connectors dev container, run `python scripts/playground_r4.py` once. It uses the existing local monitoring-v1 image and Docker network, saves the monitoring container, replaces only the web app, and starts gateway 1 if stopped. The regular URL remains read-only. Open the private localhost link in a new tab within five minutes. It authorizes one Engage and Release cycle on R4 through the existing station adapter. Keep the link private and do not refresh the tab. Conveyor commands are blocked.
+Open the normal playground and select **Simulation** for repeatable tests. This tab runs a local bottle model. Start or stop the belt, adjust the simulated speed, or engage the stopper before the bottle reaches Sensor 2. Release it to continue. **Run sequence** moves one bottle past both sensors and holds it briefly at the second. Manual controls interrupt the sequence. The model has no connection to the equipment. Its timing is illustrative.
 
-Watch the unloaded R4 indicator and select Release promptly. The server makes a best-effort release request after five seconds if no manual release was requested. Network failures, command delays or a stopped process can leave R4 energized indefinitely. The timer is not a safety device. On loss of communication, do not retry or reconnect loads. Follow the lab's isolation procedure and independently verify de-energization. The ordinary startup task never issues a test link.
+**Lab** shows the station reported by OpenFactory. The regular address is read-only in the monitoring deployment. The conveyor driver wiring and speed interface remain unverified.
+
+### Supervised unloaded R4 sessions
+
+Keep both loads independently isolated and the stopper disconnected. The original disconnect with the stopper attached is unresolved. Never use these controls to operate the loaded machine.
+
+Run `python scripts/playground_r4.py` from this folder in the connectors dev container. The first upgrade requires the running monitoring or R4 review app, the local monitoring-v1 image, the OPTA available and both relays reporting off. The installer preserves the old container, upgrades the website and issues a private link. Subsequent sessions on the installed build reuse the image. The launcher starts gateway 1 if stopped. Normal startup never creates a session.
+
+The private link grants 30 minutes of supervised R4 checks. Keep it private. Refreshing the same tab preserves the session. Use Engage, observe the unloaded R4 indicator, then promptly Release. The app attempts release after five seconds if no manual release was requested. A host timer cannot guarantee release. Check the indicator independently after each cycle. The next cycle unlocks after OpenFactory reports ON and then OFF across successive polls. A stale request cannot start a second cycle. Lost or uncertain feedback blocks further cycles. Keep loads isolated, do not retry the command, and follow the lab procedure for verifying de-energization. When the session expires, new activations are blocked. To open a new supervised session, rerun the launcher after verifying isolation.

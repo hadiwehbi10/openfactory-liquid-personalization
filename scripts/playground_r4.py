@@ -1,4 +1,4 @@
-"""Install the local review build once, then issue a single-use unloaded R4 link.
+"""Install the local review build once, then open a supervised unloaded R4 session.
 
 Run in the connectors dev container only after independent isolation of both
 loads. Starts the existing assigned gateway. Never launches a relay command.
@@ -15,8 +15,8 @@ from urllib.request import urlopen
 APP = "liquid-personalization-app"
 URL = "http://localhost/" + APP
 ROOT = Path(__file__).resolve().parents[1]
-BACKUP = APP + "-monitoring-v1-backup"
-IMAGE = APP + ":r4-review-v1"
+BACKUP = APP + "-before-playground-v2"
+IMAGE = APP + ":playground-v2"
 
 
 def docker(*args, data=None):
@@ -63,9 +63,10 @@ def install(current):
         return
     # The initial offline deployment used an image ID instead of its tag.
     baseline = APP + ":monitoring-v1"
+    previous = APP + ":r4-review-v1" if cfg["Image"] == APP + ":r4-review-v1" else baseline
     require(BACKUP not in docker("ps", "-a", "--format", "{{.Names}}").splitlines(),
             "Backup exists. Check the deployment.")
-    require(docker("image", "inspect", "-f", "{{.Id}}", baseline) == current["Image"],
+    require(docker("image", "inspect", "-f", "{{.Id}}", previous) == current["Image"],
             "The running image has changed.")
     print("Preparing the local playground build...", flush=True)
     build_review(baseline)
@@ -110,7 +111,16 @@ def main():
     require(inspect("opcua-gateway-2")["State"]["Status"] == "exited", "Check gateway 2.")
     require("opta-unloaded-r4-check" not in docker("ps", "--format", "{{.Names}}").splitlines(),
             "Direct test still active.")
-    install(inspect(APP))
+    current = inspect(APP)
+    # Do not replace a web process while it may have a pending release.
+    if current["Config"]["Image"] != IMAGE:
+        with urlopen(URL + "/api/playground/state", timeout=3) as r:
+            state = json.load(r)
+        require(state.get("station_mode") == "real" and state.get("commands_enabled") is False
+                and state.get("opta_availability") == "AVAILABLE"
+                and state.get("stopper_engaged") is False and state.get("conveyor_running") is False,
+                "Upgrade paused. Need the live station available and R2 and R4 reporting OFF.")
+    install(current)
     print("Connecting OpenFactory to the isolated Opta...", flush=True)
     if inspect("opcua-gateway-1")["State"]["Status"] == "exited":
         docker("start", "opcua-gateway-1")
@@ -130,8 +140,10 @@ def main():
     token = secrets.token_hex(32)
     digest = hashlib.sha256(token.encode()).hexdigest()
     docker("exec", APP, "python", "-c",
-           "import sys; open('/dev/shm/ofa-unloaded-r4.sha256','x').write(sys.argv[1])", digest)
-    print("Private unloaded R4 link. Open within 5 minutes. Keep both loads isolated.")
+           "import os,sys,tempfile; f=tempfile.NamedTemporaryFile(dir='/dev/shm',delete=False); "
+           "f.write(sys.argv[1].encode()); f.close(); os.replace(f.name,'/dev/shm/ofa-unloaded-r4.sha256')",
+           digest)
+    print("Private 30-minute unloaded R4 session. Both loads must stay isolated.")
     print(URL + "/playground?review=1#r4=" + token)
 
 

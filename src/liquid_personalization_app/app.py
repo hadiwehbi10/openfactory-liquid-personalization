@@ -97,13 +97,16 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
 
         @self.app.get("/playground")
         def playground() -> str:
-            return render_template("playground/index.html", station_mode=mode)
+            practice = request.args.get("mode") == "simulation"
+            return render_template("playground/index.html", practice=practice, has_lab=real,
+                                   station_mode="simulation" if practice else mode)
 
         @self.app.get("/api/playground/state")
         def playground_state():
-            snapshot = get_station_backend().get_state()
+            read = get_station_backend().get_state
+            snapshot, phase, cycle = review.status(read) if review else (read(), None, None)
             response = jsonify(**snapshot, station_mode=mode, commands_enabled=enabled,
-                               r4_review=review.status() if review else None)
+                               r4_review=phase, r4_cycle=cycle)
             response.headers["Cache-Control"] = "no-store"
             return response
 

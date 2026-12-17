@@ -8,11 +8,11 @@
 
   <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='playground/css/playground.css') }}"
+    href="{{ url_for('static', filename='playground/css/playground.css', v='station4') }}"
   >
 </head>
 
-<body data-station-mode="{{ station_mode }}">
+<body data-practice="{{ 1 if practice else 0 }}" data-station-mode="{{ station_mode }}">
   <main class="app-shell">
 
     <!-- =========================================================
@@ -66,30 +66,21 @@
         <h1>Production Station</h1>
 
         <p>
-          Monitor, simulate and control the liquid personalization
-          station through OpenFactory.
+          {% if practice %}
+          Try the controls in this tab. No requests go to the equipment.
+          {% else %}
+          Monitor the liquid personalization station through OpenFactory.
+          {% endif %}
         </p>
 
       </div>
 
-      <div class="mode-selector">
-
-        <button
-          class="mode-option active"
-          type="button"
-        >
-          Manual
-        </button>
-
-        <button
-          class="mode-option"
-          type="button"
-          disabled
-        >
-          Automatic
-        </button>
-
-      </div>
+      {% if has_lab %}
+      <nav class="mode-selector" aria-label="Playground mode">
+        <a id="labLink" class="mode-option {{ 'active' if not practice }}" href="?mode=lab">Lab</a>
+        <a id="practiceLink" class="mode-option {{ 'active' if practice }}" href="?mode=simulation">Simulation</a>
+      </nav>
+      {% endif %}
 
     </section>
 
@@ -137,7 +128,7 @@
 
           <div>
             <span>Digital Twin</span>
-            <strong>OPTA-LAB-001</strong>
+            <strong>{{ 'Virtual bottle' if practice else 'OPTA-LAB-001' }}</strong>
           </div>
 
         </div>
@@ -628,7 +619,7 @@
 
 
           <div class="pending-chip">
-            Hardware Pending
+            {{ "Simulated" if practice else "Hardware Pending" }}
           </div>
 
 
@@ -636,15 +627,14 @@
 
             <input
               type="range"
-              min="0"
+              id="speed" aria-label="Conveyor speed"
+              min="10"
               max="100"
               value="40"
-              disabled
+              {% if not practice %}disabled{% endif %}
             >
 
-            <strong>
-              40%
-            </strong>
+            <strong id="speedValue">40%</strong>
 
           </div>
 
@@ -657,8 +647,11 @@
             i
           </span>
 
-          Variable speed is reserved for the future motor-control
-          hardware interface.
+          {% if practice %}
+          Start the belt to move a bottle. Engage the stopper before Sensor 2 to hold it there.
+          {% else %}
+          Physical speed control is pending validation of the motor driver.
+          {% endif %}
 
         </div>
 
@@ -697,8 +690,8 @@
               <span class="health-dot healthy"></span>
 
               <div>
-                <strong>OpenFactory</strong>
-                <span>Application layer</span>
+                <strong>{{ 'Browser' if practice else 'OpenFactory' }}</strong>
+                <span>{{ 'Local simulation' if practice else 'Application layer' }}</span>
               </div>
 
             </div>
@@ -796,7 +789,7 @@
 
               <div>
                 <strong>Conveyor</strong>
-                <span>OPTA relay output</span>
+                <span>{{ 'Simulated output' if practice else 'OPTA relay output' }}</span>
               </div>
 
             </div>
@@ -821,7 +814,7 @@
 
               <div>
                 <strong>Stopper</strong>
-                <span>OPTA relay output</span>
+                <span>{{ 'Simulated output' if practice else 'OPTA relay output' }}</span>
               </div>
 
             </div>
@@ -845,6 +838,7 @@
     <!-- =========================================================
          AUTOMATION
          ========================================================= -->
+    {% if practice %}
     <section class="surface automation-surface">
 
       <div class="automation-content">
@@ -863,7 +857,7 @@
               Automation
             </span>
 
-            <h2>Complete Production Sequence</h2>
+            <h2>Bottle sequence</h2>
 
             <p>
               Run the complete simulated station sequence from bottle
@@ -890,6 +884,7 @@
     </section>
 
 
+    {% endif %}
     <!-- =========================================================
          EVENT TIMELINE
          ========================================================= -->
@@ -978,9 +973,10 @@
   </main>
 
 
-  <script
-    src="{{ url_for('static', filename='playground/js/playground.js', v='station3') }}"
-  ></script>
+  <script src="{{ url_for('static', filename='playground/js/playground.js', v='station4') }}"></script>
+  {% if practice %}
+  <script src="{{ url_for('static', filename='playground/js/practice.js', v='station4') }}"></script>
+  {% endif %}
 
 </body>
 </html>

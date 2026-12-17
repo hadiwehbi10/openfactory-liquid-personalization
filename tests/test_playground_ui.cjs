@@ -210,3 +210,51 @@ test('timeout aborts a stalled poll and a later poll can recover', async () => {
   assert.equal(ui.get('stopperStatus').textContent, 'R4 on');
   assert.equal(ui.get('releaseStopperButton').disabled, true);
 });
+
+test('local bottle sequence and manual controls never call the station API', () => {
+  const nodes = new Map();
+  function get(id) {
+    if (!nodes.has(id)) {
+      const node = makeElement();
+      node.addEventListener = (name, handler) => { node[name] = handler; };
+      node.value = '40';
+      node.style.setProperty = (k, value) => { node.style[k] = value; };
+      node.getBoundingClientRect = () => ({ left: 0, width: 100 });
+      nodes.set(id, node);
+    }
+    return nodes.get(id);
+  }
+  let tick, calls = 0;
+  const context = {
+    document: {
+      body: {dataset: {stationMode:'simulation', practice:'1'}},
+      getElementById: get,
+      createElement: makeElement,
+      querySelector: id => ({getBoundingClientRect: () => ({
+        left: id.includes('sensor1') ? 78 : 55, width: 0,
+      })}),
+    },
+    window: {location:{pathname:'/playground'}, addEventListener() {}},
+    fetch: () => { calls++; },
+    requestAnimationFrame: fn => { tick = fn; },
+    performance: { now: () => 0 },
+  };
+  vm.createContext(context);
+  vm.runInContext(script, context);
+  vm.runInContext(fs.readFileSync(path.join(path.dirname(scriptPath), 'practice.js'), 'utf8'), context);
+  get('engageStopperButton').click();
+  get('startConveyorButton').click();
+  for (let i = 1; i <= 30; i++) tick(i * 100);
+  assert.equal(get('liveStatusLabel').textContent, 'Bottle held');
+  assert.equal(get('sensor2Status').textContent, 'Detected');
+  get('releaseStopperButton').click();
+  get('stopConveyorButton').click();
+  get('speed').value = '100';
+  get('speed').input();
+  assert.equal(get('speedValue').textContent, '100%');
+  get('runSequenceButton').click();
+  for (let i = 31; i <= 80; i++) tick(i * 100);
+  assert.equal(get('conveyorStatus').textContent, 'Stopped');
+  assert.equal(get('stopperStatus').textContent, 'Released');
+  assert.equal(calls, 0);
+});
