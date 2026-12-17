@@ -33,14 +33,14 @@
  *   - A connected OPC UA session is NOT a safety system.
  *   - Isolate actuator power during offline tests or firmware changes.
  *
- * This annotated copy changes comments only; the preserved baseline source is
- * tracked separately in Git history (commit 2b30e21).
+ * Includes diagnostic counters. The uninstrumented version is in Git at 63cec7c.
  */
 /**************************************************************************************
  * INCLUDE
  **************************************************************************************/
 
 #include <Arduino_OPC_UA.h>
+#include <atomic>
 #include <PortentaEthernet.h>
 #include <OptaBlue.h> /* Arduino_Opta_Blueprint */
 #include <mbed_rtc_time.h>
@@ -88,6 +88,14 @@ static OPC_UA_HEAP<OPC_UA_SERVER_THREAD_HEAP_SIZE> OPC_UA_SERVER_THREAD_HEAP;
 UA_Server * opc_ua_server = nullptr;
 O1HeapInstance * o1heap_ins = nullptr;
 rtos::Thread opc_ua_server_thread(osPriorityNormal, OPC_UA_SERVER_THREAD_STACK.size(), OPC_UA_SERVER_THREAD_STACK.data());
+
+// Only counters cross threads. Do not inspect the OPC UA allocator from loop().
+// These diagnostics never write an output or initiate recovery.
+static std::atomic<uint32_t> uaTicks{0};
+static std::atomic<uint32_t> uaOomCount{0};
+static std::atomic<uint32_t> uaAllocated{0};
+static std::atomic<uint32_t> relay4Entered{0};
+static std::atomic<uint32_t> relay4Returned{0};
 
 opcua::Opta::SharedPtr opta_opcua;
 opcua::OptaExpansionManager::SharedPtr opta_expansion_manager_opcua;
@@ -231,6 +239,10 @@ void setup()
     {
       /* Create a server listening on port 4840 (default) */
       opc_ua_server = UA_Server_new();
+      if (!opc_ua_server) {
+        UA_LOG_ERROR(UA_Log_Stdout, UA_LOGCATEGORY_SERVER, "UA_Server_new failed");
+        return;
+      }
 
       /* Printing OPC UA server IP and port. */
       UA_LOG_INFO(UA_Log_Stdout, UA_LOGCATEGORY_SERVER,
@@ -302,7 +314,14 @@ void setup()
       opta_opcua->addRelayOutput(opc_ua_server, "Relay 1", [](bool const value) { pinMode(RELAY1, OUTPUT); digitalWrite(RELAY1, value); pinMode(LED_D0, OUTPUT); digitalWrite(LED_D0, value); });
       opta_opcua->addRelayOutput(opc_ua_server, "Relay 2", [](bool const value) { pinMode(RELAY2, OUTPUT); digitalWrite(RELAY2, value); pinMode(LED_D1, OUTPUT); digitalWrite(LED_D1, value);});
       opta_opcua->addRelayOutput(opc_ua_server, "Relay 3", [](bool const value) { pinMode(RELAY3, OUTPUT); digitalWrite(RELAY3, value); pinMode(LED_D2, OUTPUT); digitalWrite(LED_D2, value);});
-      opta_opcua->addRelayOutput(opc_ua_server, "Relay 4", [](bool const value) { pinMode(RELAY4, OUTPUT); digitalWrite(RELAY4, value); pinMode(LED_D3, OUTPUT); digitalWrite(LED_D3, value);});
+      opta_opcua->addRelayOutput(opc_ua_server, "Relay 4", [](bool const value) {
+        ++relay4Entered;
+        pinMode(RELAY4, OUTPUT);
+        digitalWrite(RELAY4, value);
+        pinMode(LED_D3, OUTPUT);
+        digitalWrite(LED_D3, value);
+        ++relay4Returned;
+      });
 
       /* Add the various LED outputs. */
       if (opta_type == opcua::OptaVariant::Type::WiFi) {
@@ -587,8 +606,25 @@ void setup()
        * policy for the failure mode observed after an Ethernet unplug.
        * A successful TCP connection alone may not imply a healthy UA session.
        */
+      // A live Arduino loop alone cannot prove the OPC UA event loop is running.
+      UA_StatusCode const timerStatus = UA_Server_addRepeatedCallback(
+          opc_ua_server,
+          +[](UA_Server *, void *) {
+            auto const heap = o1heapGetDiagnostics(o1heap_ins);
+            uaAllocated.store(static_cast<uint32_t>(heap.allocated));
+            uaOomCount.store(static_cast<uint32_t>(heap.oom_count));
+            ++uaTicks;
+          },
+          nullptr, 1000.0, nullptr);
+      if (timerStatus != UA_STATUSCODE_GOOD) {
+        UA_LOG_WARNING(UA_Log_Stdout, UA_LOGCATEGORY_SERVER,
+                       "Diagnostic timer unavailable: %s", UA_StatusCode_name(timerStatus));
+      }
+
       /* Run the server (until ctrl-c interrupt) */
       UA_StatusCode const status = UA_Server_runUntilInterrupt(opc_ua_server);
+      UA_LOG_ERROR(UA_Log_Stdout, UA_LOGCATEGORY_SERVER,
+                   "OPC UA loop exited: %s", UA_StatusCode_name(status));
     });
 
   pinMode(LED_BUILTIN, OUTPUT);
@@ -629,6 +665,14 @@ void loop()
   if ((now - prev_ip_print) > 5000)
   {
     UA_LOG_INFO(UA_Log_Stdout, UA_LOGCATEGORY_SERVER, "Arduino Opta IP: %s", Ethernet.localIP().toString().c_str());
+    UA_LOG_INFO(UA_Log_Stdout, UA_LOGCATEGORY_SERVER,
+                "uptime_ms=%lu ua_ticks=%lu ua_bytes=%lu ua_oom=%lu r4_enter=%lu r4_return=%lu",
+                static_cast<unsigned long>(now),
+                static_cast<unsigned long>(uaTicks.load()),
+                static_cast<unsigned long>(uaAllocated.load()),
+                static_cast<unsigned long>(uaOomCount.load()),
+                static_cast<unsigned long>(relay4Entered.load()),
+                static_cast<unsigned long>(relay4Returned.load()));
     prev_ip_print = now;
   }
 

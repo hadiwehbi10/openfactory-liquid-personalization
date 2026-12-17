@@ -22,6 +22,25 @@ Baseline SHA-256:
 
 This hash identifies the preserved source file. An exact match with the firmware currently flashed onto the OPTA has not been independently established.
 
+## Reading the diagnostic build
+
+The main Arduino loop can print the IP address even if the separate OPC UA task stops responding. The instrumented sketch samples the OPC UA allocator in a one-second server callback. The main loop prints these counters every five seconds at 115200 baud.
+
+| Field | Meaning |
+|---|---|
+| `uptime_ms` | Board uptime from `millis()`. Compare deltas if the clock fell back to the build date. |
+| `ua_ticks` | Server timer executions. A flat count while uptime advances warrants checking the server thread and timer registration. |
+| `ua_bytes`, `ua_oom` | Sampled OPC UA heap allocation and cumulative allocation failures. Values freeze if the callback stalls. |
+| `r4_enter`, `r4_return` | Entry and completion counts for the Relay 4 callback. A single mismatched sample may coincide with a write. Compare successive samples. |
+
+If timer registration fails or the server exits, check the serial error status. Advancing ticks do not prove that Ethernet is working. Matching Relay 4 counts cannot prove movement. These diagnostics never request motion, force a relay state, reset the board or retry a command. No safe response to a lost connection has been validated.
+
+For review, compile without uploading using the lab's existing board package and libraries. Keep actuator energy isolated. Do not use a loaded stopper to reproduce the fault.
+
+```sh
+arduino-cli compile --fqbn arduino:mbed_opta:opta firmware/OPCUA_Bidirectional_Test
+```
+
 ## Hardware Configuration
 
 | Component | OPTA Connection | Function |
