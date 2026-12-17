@@ -4,12 +4,11 @@ Run in the connectors dev container only after independent isolation of both
 loads. Starts the existing assigned gateway. Never launches a relay command.
 """
 import hashlib
-import io
 import json
 from pathlib import Path
 import secrets
 import subprocess
-import tarfile
+from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 
@@ -33,6 +32,22 @@ def require(condition, reason):
         raise SystemExit(reason)
 
 
+def build_review(baseline):
+    """Give Docker a directory so it cannot parse app assets as instructions."""
+    with TemporaryDirectory(prefix="ofa-r4-") as folder:
+        context = Path(folder)
+        for path in (ROOT / "src/liquid_personalization_app").rglob("*"):
+            if path.is_file() and not path.is_symlink() and path.suffix in {".py", ".js", ".css", ".html"}:
+                target = context / path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(path.read_bytes())
+        (context / "Dockerfile").write_text(
+            f"FROM {baseline}\nCOPY src/ /opt/review/\nENV PYTHONPATH=/opt/review\n",
+            encoding="utf-8",
+        )
+        docker("build", "--network=none", "--pull=false", "-t", IMAGE, str(context))
+
+
 def install(current):
     cfg = current["Config"]
     require(current["State"]["Running"] and not current["Mounts"]
@@ -53,16 +68,7 @@ def install(current):
     require(docker("image", "inspect", "-f", "{{.Id}}", baseline) == current["Image"],
             "The running image has changed.")
     print("Preparing the local playground build...", flush=True)
-    context = io.BytesIO()
-    with tarfile.open(fileobj=context, mode="w") as archive:
-        for path in (ROOT / "src/liquid_personalization_app").rglob("*"):
-            if path.is_file() and path.suffix in {".py", ".js", ".css", ".html"}:
-                archive.add(path, str(path.relative_to(ROOT)))
-        recipe = (f'FROM {baseline}\nCOPY src/ /opt/review/\nENV PYTHONPATH=/opt/review\n').encode()
-        info = tarfile.TarInfo("Dockerfile")
-        info.size = len(recipe)
-        archive.addfile(info, io.BytesIO(recipe))
-    docker("build", "--network=none", "--pull=false", "-t", IMAGE, "-", data=context.getvalue())
+    build_review(baseline)
     docker("run", "--rm", "--pull=never", "--network", "none", "--entrypoint", "python",
            IMAGE, "-B", "-c", "from liquid_personalization_app import app; "
            "assert app.__file__.startswith('/opt/review/') and app.R4Review")
