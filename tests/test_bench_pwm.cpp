@@ -12,6 +12,7 @@ int main() {
   assert(g.step(10, true, ready | 101) == Change::none);
   assert(g.step(11, true, ready | 40) == Change::pulse);
   assert(g.pulseUs(1000) == 400);
+  assert(g.pulseUs(2040) == 816);
   assert(g.step(2000, true, ready | 40) == Change::none);
   assert(g.step(2011, false, 0) == Change::off);
   assert(g.pulseUs(1000) == 0 && ready != g.status());

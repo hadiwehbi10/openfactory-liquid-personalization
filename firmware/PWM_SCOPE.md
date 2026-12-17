@@ -4,6 +4,12 @@ This optional build is for an oscilloscope on a disconnected output. Keep the dr
 
 The expansion's VPWM supply and the driver's logic input limits are different specifications. A measured HIGH level alone does not verify the supply range, signal reference, transient peaks, direction, current limits or the physical stop circuit. Resolve these with the lab before connecting a load.
 
+## Lab mapping and compile check
+
+The lab wiring maps P4 to IN1 and P3 to IN2. The scope profile selects P4 as the test signal and holds P3 LOW. This selection makes no claim about belt direction. The 2040 µs period assumes the classic 16 MHz Nano default on D9 or D10. It gives about 490.2 Hz. For example, a 40% request corresponds to 816 µs HIGH per cycle.
+
+Run `python scripts/prepare_pwm_scope.py` in the repository root. In Arduino IDE, open `build/ConveyorScope/ConveyorScope.ino` from the same repository on the host, with both header files beside it. Select Arduino Opta and click **Verify**. This compiles the sketch without uploading it. The generated folder is ignored by Git. A different existing sketch or extra tabs will stop preparation to preserve your files.
+
 ## Interface for review
 
 Build parameters `BENCH_PWM_PORT` (3 or 4) and `BENCH_PWM_PERIOD_US` (whole microseconds) must both be specified for the test firmware. Neither is inferred. Keep the headers beside the sketch. The bench build removes the raw PWM3 and PWM4 nodes. Recheck all node IDs after a firmware change. Only the two lab-specific interface variables below use fixed IDs.
