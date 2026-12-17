@@ -10,6 +10,7 @@ from openfactory.kafka import KSQLDBClient
 
 from liquid_personalization_app.recipe import calculate_recipe
 from liquid_personalization_app.station import get_station_backend
+from liquid_personalization_app.station.base import StationUnavailable
 
 
 class LiquidPersonalizationApp(OpenFactoryFlaskApp):
@@ -80,71 +81,58 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
         # FACTORY PLAYGROUND
         # ==========================================================
 
+        mode = os.getenv("STATION_MODE", "simulation").strip().lower()
+        real = mode == "real"
+        # Deployment policy, never a request parameter. The lab UI starts
+        # in monitoring mode even if the browser has cached an older script.
+        enabled = mode == "simulation" or (
+            real and os.getenv("STATION_COMMANDS_ENABLED", "").strip().lower() == "true"
+        )
+
         @self.app.get("/playground")
         def playground() -> str:
-            return render_template(
-                "playground/index.html",
-                station_mode=os.getenv("STATION_MODE", "simulation").strip().lower(),
-            )
-
-        # ==========================================================
-        # STATION API
-        #
-        # These routes do not care whether the backend is:
-        #
-        #   - StationSimulator
-        #   - OpenFactoryStation
-        #
-        # That is the key architectural separation.
-        # ==========================================================
+            return render_template("playground/index.html", station_mode=mode)
 
         @self.app.get("/api/playground/state")
         def playground_state():
-            station = get_station_backend()
+            snapshot = get_station_backend().get_state()
+            response = jsonify(**snapshot, station_mode=mode, commands_enabled=enabled)
+            response.headers["Cache-Control"] = "no-store"
+            return response
 
-            return jsonify(
-                station.get_state()
-            )
+        def command(action: str):
+            if not enabled:
+                return jsonify(error="Station is monitoring only"), 403
+            try:
+                # Only the four routes below select an action.
+                snapshot = getattr(get_station_backend(), action)()
+            except StationUnavailable:
+                return jsonify(error="OPTA unavailable. Request refused."), 503
+            except Exception:
+                self.app.logger.exception("Station request failed: %s", action)
+                return jsonify(error="Command outcome unknown. Do not retry automatically."), 502
+            if real:
+                # SDK assignment is not confirmation of an OPC UA write.
+                # In particular, never use the returned cache to confirm motion.
+                self.app.logger.info("Submitted %s. Physical outcome unverified.", action)
+                return jsonify(outcome="unconfirmed"), 202
+            return jsonify(snapshot)
 
-        @self.app.post(
-            "/api/playground/conveyor/start"
-        )
+        @self.app.post("/api/playground/conveyor/start")
         def start_conveyor():
-            station = get_station_backend()
+            return command("start_conveyor")
 
-            return jsonify(
-                station.start_conveyor()
-            )
-
-        @self.app.post(
-            "/api/playground/conveyor/stop"
-        )
+        @self.app.post("/api/playground/conveyor/stop")
         def stop_conveyor():
-            station = get_station_backend()
+            return command("stop_conveyor")
 
-            return jsonify(
-                station.stop_conveyor()
-            )
-
-        @self.app.post(
-            "/api/playground/stopper/engage"
-        )
+        @self.app.post("/api/playground/stopper/engage")
         def engage_stopper():
-            station = get_station_backend()
+            return command("engage_stopper")
 
-            return jsonify(
-                station.engage_stopper()
-            )
-
-        @self.app.post(
-            "/api/playground/stopper/release"
-        )
+        @self.app.post("/api/playground/stopper/release")
         def release_stopper():
-            station = get_station_backend()
-
-            return jsonify(
-                station.release_stopper()
-            )
+            return command("release_stopper")
 
         # ==========================================================
         # HEALTH

@@ -23,11 +23,15 @@ class StationState(TypedDict):
     be outdated if communication is lost.
     """
 
-    sensor1_detected: bool
-    sensor2_detected: bool
-    conveyor_running: bool
-    stopper_engaged: bool
+    sensor1_detected: bool | None
+    sensor2_detected: bool | None
+    conveyor_running: bool | None
+    stopper_engaged: bool | None
     opta_availability: NotRequired[str]
+
+
+class StationUnavailable(RuntimeError):
+    """The last reported availability is insufficient for a write."""
 
 
 class StationBackend(Protocol):

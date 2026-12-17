@@ -3098,3 +3098,17 @@ button {
   font-size: 0.65rem;
   font-weight: 700;
 }
+
+.station-notice {
+  padding: 0.8rem 1rem;
+  background: #fff5da;
+  color: #704100;
+  border-left: 4px solid #ab6500;
+  line-height: 1.5;
+}
+
+.action-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}

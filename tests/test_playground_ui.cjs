@@ -48,7 +48,7 @@ function makeElement() {
   };
 }
 
-function dashboard() {
+function dashboard(mode = 'real') {
   const nodes = new Map();
   const get = id => {
     if (!nodes.has(id)) nodes.set(id, makeElement());
@@ -58,9 +58,12 @@ function dashboard() {
   // The startup state request never resolves, so tests have exclusive control
   // over the state being applied. No real HTTP request is made.
   const context = {
-    document: { getElementById: get, createElement: makeElement },
+    document: { body: { dataset: { stationMode: mode } }, getElementById: get, createElement: makeElement },
     window: { location: { pathname: '/liquid-personalization-app/playground' } },
     fetch: () => new Promise(() => {}),
+    AbortController,
+    setTimeout: () => 1,
+    clearTimeout() {},
     setInterval: () => 0,
     console,
   };
@@ -69,7 +72,7 @@ function dashboard() {
   return {
     context,
     get,
-    apply: data => vm.runInContext(`applyServerState(${JSON.stringify(data)})`, context),
+    apply: data => vm.runInContext(`applyServerState(${JSON.stringify({station_mode: mode, commands_enabled: true, ...data})})`, context),
     api: online => vm.runInContext(`updateApiStatus(${online})`, context),
   };
 }
@@ -86,7 +89,7 @@ test('available real OPTA displays readings and permits activation', () => {
   ui.apply({ ...readings, opta_availability: 'AVAILABLE' });
   assert.equal(ui.get('optaAvailability').textContent, 'Available');
   assert.equal(ui.get('sensor1Status').textContent, 'Detected');
-  assert.equal(ui.get('conveyorStatus').textContent, 'Running');
+  assert.equal(ui.get('conveyorStatus').textContent, 'R2 on');
   assert.equal(ui.get('startConveyorButton').disabled, false);
   assert.equal(ui.get('engageStopperButton').disabled, false);
 });
@@ -114,7 +117,7 @@ test('unknown OPTA availability fails closed for activation', () => {
 });
 
 test('simulation works without physical OPTA availability', () => {
-  const ui = dashboard();
+  const ui = dashboard('simulation');
   ui.apply(readings);
   assert.equal(ui.get('optaAvailability').textContent, 'Simulation');
   assert.equal(ui.get('conveyorStatus').textContent, 'Running');
@@ -135,13 +138,75 @@ test('API outage hides previously received readings and blocks activation', () =
 
 test('successful command message does not claim verified physical motion', async () => {
   const ui = dashboard();
+  ui.apply({ ...readings, opta_availability: 'AVAILABLE' });
   ui.context.fetch = async () => ({
     ok: true,
     json: async () => ({ ...readings, opta_availability: 'AVAILABLE' }),
   });
   await vm.runInContext('startConveyor()', ui.context);
   const entry = ui.get('eventList').children[0].innerHTML;
-  assert.match(entry, /Conveyor start request completed/);
+  assert.match(entry, /Conveyor start request submitted/);
   assert.match(entry, /physical operation not independently verified/i);
   assert.doesNotMatch(entry, /Simulation command accepted/);
+});
+
+test('read-only, disconnected and incomplete real responses block all relay requests', async () => {
+  const ui = dashboard();
+  let requests = 0;
+  ui.context.fetch = async () => { requests++; };
+  for (const response of [
+    { ...readings, opta_availability: 'AVAILABLE', commands_enabled: false },
+    { ...readings, opta_availability: 'UNAVAILABLE' },
+    readings,
+  ]) {
+    ui.apply(response);
+    for (const name of ['startConveyor', 'stopConveyor', 'engageStopper', 'releaseStopper']) {
+      assert.equal(ui.get(name + 'Button').disabled, true);
+      await vm.runInContext(name + '()', ui.context);
+    }
+  }
+  assert.equal(requests, 0);
+  assert.equal(ui.get('optaAvailability').textContent, 'Unknown');
+});
+
+test('real relay values never imply position, including after loss during a request', async () => {
+  const ui = dashboard();
+  ui.apply({ ...readings, stopper_engaged: false, opta_availability: 'AVAILABLE' });
+  assert.equal(ui.get('stopperStatus').textContent, 'R4 off');
+  assert.equal(ui.get('conveyorVisual').classList.contains('is-running'), false);
+  let finish;
+  let count = 0;
+  ui.context.fetch = () => new Promise(resolve => { count++; finish = resolve; });
+  const pending = vm.runInContext('engageStopper()', ui.context);
+  await vm.runInContext('engageStopper()', ui.context);
+  ui.apply({ ...readings, opta_availability: 'UNAVAILABLE' });
+  finish({ok: true, json: async () => ({...readings, opta_availability:'AVAILABLE'})});
+  await pending;
+  assert.equal(count, 1);
+  assert.equal(ui.get('stopperStatus').textContent, 'Unknown');
+  assert.equal(ui.get('engageStopperButton').disabled, true);
+  assert.match(ui.get('stationNotice').textContent, /may still move/);
+});
+
+test('timeout aborts a stalled poll and a later poll can recover', async () => {
+  const ui = dashboard();
+  ui.context.console = {error() {}};
+  ui.apply({ ...readings, opta_availability: 'AVAILABLE' });
+  vm.runInContext('statePollInFlight = false', ui.context);
+  let abort;
+  ui.context.setTimeout = cb => { abort = cb; };
+  ui.context.fetch = (url, {signal}) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('timeout')));
+  });
+  const stalled = vm.runInContext('refreshLiveState()', ui.context);
+  abort();
+  await stalled;
+  assert.equal(ui.get('stopperStatus').textContent, 'Unknown');
+  assert.equal(ui.get('releaseStopperButton').disabled, true);
+  ui.context.fetch = async () => ({ok:true, json: async () => ({
+    ...readings, station_mode:'real', opta_availability:'AVAILABLE', commands_enabled:false,
+  })});
+  await vm.runInContext('refreshLiveState()', ui.context);
+  assert.equal(ui.get('stopperStatus').textContent, 'R4 on');
+  assert.equal(ui.get('releaseStopperButton').disabled, true);
 });

@@ -20,7 +20,7 @@ The project currently includes:
 - Automated Python and JavaScript tests.
 - Initial customer-order and virtual recipe-generation functionality.
 
-The existing hardware integration supports manual supervisory control. A complete autonomous production sequence and automated filling system have not yet been implemented.
+The real dashboard defaults to monitoring only. The simulator supports manual controls. A complete autonomous production sequence and automated filling system have not yet been implemented.
 
 ## 2. Research Objectives
 
@@ -237,13 +237,15 @@ STATION_MODE=real
 
 The application connects to the physical station through OpenFactory.
 
-The current real-mode implementation supports:
+The supplied lab configuration sets `STATION_COMMANDS_ENABLED=false`. Real mode also defaults to monitoring only when that variable is absent. Switching branches does not change a deployed container. The app does not start or stop any physical actuator on launch.
+
+The real-mode adapter supports
 
 - Sensor monitoring.
 - Conveyor relay control.
 - Bottle-stopper relay control.
 - Device-availability reporting.
-- Supervisory checks before new actuator activation requests.
+- Availability checks before each relay request, including Stop and Release.
 
 The current firmware does not implement an automatic bottle-handling state machine.
 
@@ -251,7 +253,11 @@ The current firmware does not implement an automatic bottle-handling state machi
 
 The dashboard distinguishes API availability from reported OPTA availability.
 
-When the OPTA is reported unavailable, the updated interface hides potentially stale equipment readings and disables new activation requests.
+The API returns null readings when reported availability is missing or offline. A stalled HTTP request times out after three seconds in the browser. The dashboard shows unknown readings and blocks commands during the outage. A fast HTTP response may still contain stale OpenFactory values.
+
+Real-mode command endpoints return HTTP 403 in monitoring mode. In a separately commissioned, write-enabled deployment, they return 503 for an unavailable OPTA before dispatch and 202 for a submitted request. A failed or timed-out request leaves the physical outcome unknown. The browser never retries commands. R2 and R4 describe reported relay outputs only. No independent stopper position sensor or conveyor motion sensor is connected.
+
+Keep physical commands disabled pending investigation of the connection loss during stopper operation. The dashboard cannot isolate equipment or cancel messages already in the gateway. If a load stays engaged, keep clear and use the lab's physical shutdown and isolation procedure.
 
 These are application-level precautions, not validated physical safety mechanisms.
 
@@ -265,12 +271,20 @@ For the current laboratory setup, both repositories are accessible from the same
 
 ```text
 /workspaces/openfactory-connectors
-/home/vscode/openfactory-liquid-personalization
+/workspaces/openfactory-liquid-personalization
 ```
 
 The running OpenFactory infrastructure uses the Docker daemon associated with the `openfactory-connectors` Dev Container.
 
 Using a separate Dev Container with a different Docker daemon may prevent the application from accessing the existing deployment.
+
+### Start both lab websites
+
+The VS Code task **OpenFactory: start lab websites (monitoring only)** runs in the shared connectors dev container when this folder opens and automatic tasks are allowed. To run it manually, use **Tasks → Run Task** or `bash scripts/start_lab_web.sh`. Use the lab Docker context with the existing named containers and local gateway image.
+
+This requires a one-time reviewed build and deployment of the app from this branch in real monitoring mode. Section 9 describes the build and deployment. The task refuses to start a legacy or command-enabled app. It does not replace, stop or reconfigure existing containers. A running legacy app stays running until separately taken out of service.
+
+The task waits for Docker, Kafka, ksqlDB and three complete rounds of successful asset queries. It starts the supporting services and app, checks the health route, both pages and the station API, then prints the URLs. It never starts a gateway. An offline OPTA can coexist with working websites. Check the port forwarded for port 80 in VS Code if the host uses a different port.
 
 ### Install Development Dependencies
 
@@ -320,7 +334,7 @@ Alternatively, from the repository root, use an isolated Docker container:
 docker run --rm --network none -v "$PWD:/repo:ro" -w /repo node:22-alpine node --test tests/test_playground_ui.cjs
 ```
 
-The six JavaScript tests cover controller availability, stale-state presentation, simulation mode, API outages, activation-button behavior, and command-feedback wording.
+The JavaScript tests cover controller availability, stale-state presentation, simulation mode, API outages, activation-button behavior, and command-feedback wording.
 
 Recorded result on October 29, 2026:
 
@@ -359,6 +373,7 @@ docker build -t liquid-personalization-app .
 The application YAML uses the following environment variables:
 
 - `STATION_MODE`
+- `STATION_COMMANDS_ENABLED` (fixed to false in the supplied lab configuration)
 - `KAFKA_BROKER`
 - `KSQLDB_URL`
 - `ASSET_ROUTER_URL`
@@ -428,7 +443,7 @@ Original source SHA-256:
 963ac4671f901347d1a79abb844bebbea713928d559230c0cb9e8bb5b198758a
 ```
 
-A separately annotated source version is maintained in the repository.
+The diagnostic version adds a separate OPC UA event loop counter, allocator statistics and Relay 4 callback counts.
 
 No change to the OPTA's flashed firmware was performed as part of these documentation updates. The exact flashed binary has not been independently verified against the preserved source.
 

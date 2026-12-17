@@ -4,7 +4,10 @@ const state = {
   stopperEngaged: false,
   sensor1Detected: false,
   sensor2Detected: false,
-  realMode: false,
+  realMode: document.body.dataset.stationMode === "real",
+  commandsEnabled: false,
+  sending: false,
+  online: false,
   optaAvailable: false,
 };
 
@@ -45,21 +48,22 @@ const elements = {
 // ==========================================================
 
 async function request(url, options = {}) {
-  const response = await fetch(
-    window.location.pathname.replace(/\/playground\/?$/, "") + url,
-    {
-      method: options.method || "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Request failed: ${response.status}`);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const response = await fetch(
+      window.location.pathname.replace(/\/playground\/?$/, "") + url,
+      {
+        method: options.method || "GET",
+        cache: "no-store",
+        signal: controller.signal,
+      }
+    );
+    if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
   }
-
-  return response.json();
 }
 
 
@@ -102,38 +106,39 @@ function markHardwareUnknown() {
 }
 
 
-// Prevent new activation requests when the API is offline,
-// or when the real OPTA is reported unavailable.
-//
-// Stop/release requests remain accessible, but must never
-// be mistaken for a guaranteed hardware emergency stop.
+function updateControls() {
+  const connected = state.online && (!state.realMode || state.optaAvailable);
+  const blocked = !connected || !state.commandsEnabled || state.sending;
+  for (const button of [
+    elements.startConveyorButton, elements.stopConveyorButton,
+    elements.engageStopperButton, elements.releaseStopperButton,
+  ]) button.disabled = blocked;
 
-function updateActivationControls(apiOnline) {
-  const canActivate =
-    apiOnline && (!state.realMode || state.optaAvailable);
-
-  elements.startConveyorButton.disabled = !canActivate;
-  elements.engageStopperButton.disabled = !canActivate;
+  const notice = document.getElementById("stationNotice");
+  if (!notice || !state.realMode) return;
+  if (!connected) {
+    notice.textContent = "No live OPTA data. Equipment may still move. Keep clear and follow the lab shutdown procedure.";
+  } else {
+    notice.textContent = (state.commandsEnabled ? "" : "Monitoring only. ") +
+      "R2 and R4 show reported relay states. Physical movement and position are unverified.";
+  }
 }
 
-
-// ==========================================================
-// APPLY STATE RECEIVED FROM THE BACKEND
-// ==========================================================
-
 function applyServerState(serverState) {
-  const availability = String(
-    serverState.opta_availability ?? "UNKNOWN"
-  ).trim().toUpperCase();
-
-  // The real OpenFactory backend includes opta_availability.
-  // The simulator does not expose physical device availability.
-  state.realMode = Object.prototype.hasOwnProperty.call(
-    serverState,
-    "opta_availability"
-  );
-
+  // An incomplete real response must never switch this page into simulation.
+  const mode = document.body.dataset.stationMode;
+  if (!["simulation", "real"].includes(mode) || serverState.station_mode !== mode) {
+    throw new Error("Station mode mismatch. Reload the page.");
+  }
+  const availability = String(serverState.opta_availability ?? "UNKNOWN").trim().toUpperCase();
+  const valid = ["sensor1_detected", "sensor2_detected", "conveyor_running", "stopper_engaged"]
+    .every(key => typeof serverState[key] === "boolean");
+  if ((!state.realMode || availability === "AVAILABLE") && !valid) {
+    throw new Error("Incomplete station readings");
+  }
   state.optaAvailable = availability === "AVAILABLE";
+  state.commandsEnabled = serverState.commands_enabled === true;
+  state.online = true;
 
   document.getElementById("optaAvailability").textContent =
     !state.realMode
@@ -153,6 +158,12 @@ function applyServerState(serverState) {
           ? "#ef4444"
           : "#f59e0b";
 
+  if (state.realMode && !state.optaAvailable) {
+    markHardwareUnknown();
+    updateControls();
+    return;
+  }
+
   state.conveyorRunning = serverState.conveyor_running;
   state.stopperEngaged = serverState.stopper_engaged;
   state.sensor1Detected = serverState.sensor1_detected;
@@ -160,14 +171,7 @@ function applyServerState(serverState) {
 
   renderState();
 
-  // OpenFactory may retain previous attribute values after
-  // communication is lost. Hide them instead of suggesting
-  // that they represent current physical equipment state.
-  if (state.realMode && !state.optaAvailable) {
-    markHardwareUnknown();
-  }
-
-  updateActivationControls(true);
+  updateControls();
 }
 
 
@@ -176,13 +180,13 @@ function applyServerState(serverState) {
 // ==========================================================
 
 function renderState() {
-  const conveyorText = state.conveyorRunning
-    ? "Running"
-    : "Stopped";
+  const conveyorText = state.realMode
+    ? (state.conveyorRunning ? "R2 on" : "R2 off")
+    : (state.conveyorRunning ? "Running" : "Stopped");
 
-  const stopperText = state.stopperEngaged
-    ? "Engaged"
-    : "Released";
+  const stopperText = state.realMode
+    ? (state.stopperEngaged ? "R4 on" : "R4 off")
+    : (state.stopperEngaged ? "Engaged" : "Released");
 
   const sensor1Text = state.sensor1Detected
     ? "Detected"
@@ -210,17 +214,17 @@ function renderState() {
 
   elements.conveyorVisual.classList.toggle(
     "is-running",
-    state.conveyorRunning
+    !state.realMode && state.conveyorRunning
   );
 
   elements.stopperVisual.classList.toggle(
     "is-engaged",
-    state.stopperEngaged
+    !state.realMode && state.stopperEngaged
   );
 
   elements.conveyorSceneDot.classList.toggle(
     "active",
-    state.conveyorRunning
+    !state.realMode && state.conveyorRunning
   );
 }
 
@@ -263,108 +267,44 @@ function addEvent(title, description) {
 
 
 // ==========================================================
-// CONVEYOR COMMANDS
-// ==========================================================
-
-async function startConveyor() {
+// COMMANDS
+// The only source of displayed real readings is the GET poll. A POST
+// response (even a successful one) never changes a real relay indicator.
+async function sendCommand(button, path, label) {
+  if (state.sending || button.disabled) return;
+  state.sending = true;
+  updateControls();
   try {
-    const serverState = await request(
-      "/api/playground/conveyor/start",
-      { method: "POST" }
-    );
-
-    applyServerState(serverState);
-
-    addEvent(
-      "Conveyor start request completed",
-      "API responded; physical operation not independently verified."
-    );
+    await request("/api/playground/" + path, { method: "POST" });
+    if (state.realMode) {
+      addEvent(label + " request submitted", "Physical operation not independently verified.");
+    } else {
+      addEvent(label, "Simulation command accepted.");
+    }
   } catch (error) {
-    console.error(error);
-
-    addEvent(
-      "Conveyor command failed",
-      "Conveyor start request failed."
-    );
+    updateApiStatus(false);
+    addEvent(label + " unconfirmed", "No confirmation. Check station status before taking further action.");
+  } finally {
+    state.sending = false;
+    updateControls();
   }
 }
 
-
-async function stopConveyor() {
-  try {
-    const serverState = await request(
-      "/api/playground/conveyor/stop",
-      { method: "POST" }
-    );
-
-    applyServerState(serverState);
-
-    addEvent(
-      "Conveyor stop request completed",
-      "API responded; physical operation not independently verified."
-    );
-  } catch (error) {
-    console.error(error);
-
-    addEvent(
-      "Conveyor command failed",
-      "Conveyor stop request failed."
-    );
-  }
+function startConveyor() {
+  return sendCommand(elements.startConveyorButton, "conveyor/start", "Conveyor start");
 }
 
-
-// ==========================================================
-// STOPPER COMMANDS
-// ==========================================================
-
-async function engageStopper() {
-  try {
-    const serverState = await request(
-      "/api/playground/stopper/engage",
-      { method: "POST" }
-    );
-
-    applyServerState(serverState);
-
-    addEvent(
-      "Stopper engage request completed",
-      "API responded; physical operation not independently verified."
-    );
-  } catch (error) {
-    console.error(error);
-
-    addEvent(
-      "Stopper command failed",
-      "Stopper engage request failed."
-    );
-  }
+function stopConveyor() {
+  return sendCommand(elements.stopConveyorButton, "conveyor/stop", "Conveyor stop");
 }
 
-
-async function releaseStopper() {
-  try {
-    const serverState = await request(
-      "/api/playground/stopper/release",
-      { method: "POST" }
-    );
-
-    applyServerState(serverState);
-
-    addEvent(
-      "Stopper release request completed",
-      "API responded; physical operation not independently verified."
-    );
-  } catch (error) {
-    console.error(error);
-
-    addEvent(
-      "Stopper command failed",
-      "Stopper release request failed."
-    );
-  }
+function engageStopper() {
+  return sendCommand(elements.engageStopperButton, "stopper/engage", "Stopper engage");
 }
 
+function releaseStopper() {
+  return sendCommand(elements.releaseStopperButton, "stopper/release", "Stopper release");
+}
 
 // ==========================================================
 // API HEALTH AND CONTROLLER AVAILABILITY
@@ -389,7 +329,8 @@ function updateApiStatus(online) {
       online ? "#34d399" : "#ef4444";
   }
 
-  updateActivationControls(online);
+  state.online = online;
+  updateControls();
 
   if (!online) {
     document.getElementById("optaAvailability").textContent =
@@ -401,30 +342,6 @@ function updateApiStatus(online) {
     // The API is no longer supplying fresh readings.
     // Do not continue displaying cached equipment states.
     markHardwareUnknown();
-  }
-}
-
-
-// ==========================================================
-// INITIAL STATE LOADING
-// ==========================================================
-
-async function loadInitialState() {
-  try {
-    const serverState = await request(
-      "/api/playground/state"
-    );
-
-    applyServerState(serverState);
-    updateApiStatus(true);
-  } catch (error) {
-    console.error(error);
-    updateApiStatus(false);
-
-    addEvent(
-      "Station unavailable",
-      "Unable to retrieve station state from the API."
-    );
   }
 }
 
@@ -498,13 +415,6 @@ async function refreshLiveState() {
 // APPLICATION STARTUP
 // ==========================================================
 
-// Disable activation buttons until the first successful
-// state response establishes controller availability.
-elements.startConveyorButton.disabled = true;
-elements.engageStopperButton.disabled = true;
-
-loadInitialState();
-
-// Refresh dashboard approximately every 500 milliseconds.
-// This does not provide real-time control guarantees.
+updateControls();
+refreshLiveState();
 setInterval(refreshLiveState, 500);

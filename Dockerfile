@@ -14,5 +14,6 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 ENV PORT=4000
 EXPOSE 4000
+LABEL io.openfactory.liquid.monitoring-default="1"
 
 CMD ["liquid-personalization-app"]

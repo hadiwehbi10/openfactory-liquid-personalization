@@ -1,0 +1,14 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "OpenFactory: start lab websites (monitoring only)",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/start_lab_web.sh"],
+      "runOptions": { "runOn": "folderOpen", "instanceLimit": 1 },
+      "presentation": { "reveal": "silent", "panel": "dedicated" },
+      "problemMatcher": []
+    }
+  ]
+}

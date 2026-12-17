@@ -12,7 +12,7 @@
   >
 </head>
 
-<body>
+<body data-station-mode="{{ station_mode }}">
   <main class="app-shell">
 
     <!-- =========================================================
@@ -44,6 +44,12 @@
       </div>
 
     </header>
+
+    {% if station_mode == "real" %}
+    <p id="stationNotice" class="station-notice" role="status">
+      Waiting for OPTA status. Physical positions are unknown.
+    </p>
+    {% endif %}
 
 
     <!-- =========================================================
@@ -162,7 +168,7 @@
               <strong>Sensor 1</strong>
 
               <span id="sensor1SceneState">
-                Clear
+                Unknown
               </span>
             </div>
 
@@ -204,7 +210,7 @@
               <strong>Sensor 2</strong>
 
               <span id="sensor2SceneState">
-                Clear
+                Unknown
               </span>
             </div>
 
@@ -368,7 +374,7 @@
               <strong>Stopper</strong>
 
               <span id="stopperSceneState">
-                Released
+                Unknown
               </span>
             </div>
 
@@ -422,7 +428,7 @@
               ></span>
 
               <strong id="conveyorSceneState">
-                Stopped
+                Unknown
               </strong>
 
             </div>
@@ -509,7 +515,7 @@
             <span class="state-dot neutral"></span>
 
             <span id="conveyorControlState">
-              Stopped
+              Unknown
             </span>
 
           </div>
@@ -519,7 +525,7 @@
 
             <button
               class="action-button action-primary"
-              id="startConveyorButton"
+              id="startConveyorButton" disabled
               type="button"
             >
               <span>▶</span>
@@ -528,7 +534,7 @@
 
             <button
               class="action-button action-secondary"
-              id="stopConveyorButton"
+              id="stopConveyorButton" disabled
               type="button"
             >
               Stop
@@ -568,7 +574,7 @@
             <span class="state-dot neutral"></span>
 
             <span id="stopperControlState">
-              Released
+              Unknown
             </span>
 
           </div>
@@ -578,7 +584,7 @@
 
             <button
               class="action-button action-primary"
-              id="engageStopperButton"
+              id="engageStopperButton" disabled
               type="button"
             >
               Engage
@@ -586,7 +592,7 @@
 
             <button
               class="action-button action-secondary"
-              id="releaseStopperButton"
+              id="releaseStopperButton" disabled
               type="button"
             >
               Release
@@ -749,7 +755,7 @@
               class="status-entry-value"
               id="sensor1Status"
             >
-              Clear
+              Unknown
             </span>
 
           </div>
@@ -774,7 +780,7 @@
               class="status-entry-value"
               id="sensor2Status"
             >
-              Clear
+              Unknown
             </span>
 
           </div>
@@ -799,7 +805,7 @@
               class="status-entry-value"
               id="conveyorStatus"
             >
-              Stopped
+              Unknown
             </span>
 
           </div>
@@ -824,7 +830,7 @@
               class="status-entry-value"
               id="stopperStatus"
             >
-              Released
+              Unknown
             </span>
 
           </div>
@@ -973,7 +979,7 @@
 
 
   <script
-    src="{{ url_for('static', filename='playground/js/playground.js') }}"
+    src="{{ url_for('static', filename='playground/js/playground.js', v='station2') }}"
   ></script>
 
 </body>

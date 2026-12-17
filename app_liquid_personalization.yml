@@ -19,6 +19,9 @@ apps:
       # At the lab we will set STATION_MODE=real.
       - STATION_MODE=${STATION_MODE:-simulation}
 
+      # Monitoring only by default. Never enable commands during startup checks.
+      - STATION_COMMANDS_ENABLED=false
+
       # Reuse the OpenFactory infrastructure configuration
       # from the environment where this app is deployed.
       - KAFKA_BROKER=${KAFKA_BROKER}

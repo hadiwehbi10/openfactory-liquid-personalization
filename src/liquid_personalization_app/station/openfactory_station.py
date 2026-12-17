@@ -24,7 +24,7 @@ from typing import Any
 from openfactory.assets import Asset
 from openfactory.kafka import KSQLDBClient
 
-from liquid_personalization_app.station.base import StationState
+from liquid_personalization_app.station.base import StationState, StationUnavailable
 
 
 class OpenFactoryStation:
@@ -116,59 +116,30 @@ class OpenFactoryStation:
             f"Unexpected boolean value: {value!r}"
         )
 
-    def _ensure_available(self) -> None:
-        """Block activation when OpenFactory reports OPTA unavailable.
-
-        This is a supervisory software interlock used before
-        issuing a new activation request.
-
-        It is NOT a physical safety interlock or a local watchdog.
-        Availability may change after the check, and AVAILABLE
-        does not independently prove the device is responsive.
-        """
+    def _availability(self) -> str:
         attr = getattr(self._asset, "avail", None)
         value = getattr(attr, "value", attr)
+        status = value.strip().upper() if isinstance(value, str) else ""
+        return status if status in ("AVAILABLE", "UNAVAILABLE") else "UNKNOWN"
 
-        if (
-            not isinstance(value, str)
-            or value.strip().upper() != "AVAILABLE"
-        ):
-            raise RuntimeError(
-                "OPTA not AVAILABLE: actuator command refused"
-            )
+    def _ensure_available(self) -> None:
+        # This is a snapshot, not a delivery guarantee or a hardware interlock.
+        if self._availability() != "AVAILABLE":
+            raise StationUnavailable("OPTA not AVAILABLE: actuator command refused")
 
     def get_state(self) -> StationState:
-        """Return the station state reported through OpenFactory.
-
-        Returns:
-            Normalized sensor readings, relay states, and the
-            reported OPTA availability.
-
-        Important:
-            Relay values indicate OpenFactory-reported output
-            state, not independently measured actuator behavior.
-
-            Values may be cached or delayed during communication
-            failures. Consumers must account for availability
-            and should not assume guaranteed data freshness.
-        """
-        availability_attr = getattr(
-            self._asset,
-            "avail",
-            None,
-        )
-
-        availability_value = getattr(
-            availability_attr,
-            "value",
-            availability_attr,
-        )
-
+        """Do not present cached outputs as known after a communication loss."""
+        availability = self._availability()
+        if availability != "AVAILABLE":
+            return {
+                "opta_availability": availability,
+                "sensor1_detected": None,
+                "sensor2_detected": None,
+                "conveyor_running": None,
+                "stopper_engaged": None,
+            }
         return {
-            "opta_availability": str(
-                availability_value or "UNKNOWN"
-            ).strip().upper(),
-
+            "opta_availability": availability,
             "sensor1_detected": self._sensor_detected(
                 self._asset.digital_input_i1
             ),
@@ -202,14 +173,8 @@ class OpenFactoryStation:
         return self.get_state()
 
     def stop_conveyor(self) -> StationState:
-        """Request conveyor deactivation through OpenFactory.
-
-        This operation remains callable even when the OPTA is
-        reported unavailable.
-
-        The command may still fail to reach the controller.
-        It must not be treated as a guaranteed emergency stop.
-        """
+        """Request conveyor stop only while online. No physical confirmation."""
+        self._ensure_available()
         self._asset.relay_2 = False
 
         return self.get_state()
@@ -229,12 +194,8 @@ class OpenFactoryStation:
         return self.get_state()
 
     def release_stopper(self) -> StationState:
-        """Request bottle-stopper release through OpenFactory.
-
-        The request remains callable if the OPTA is reported
-        unavailable, but delivery and physical movement are
-        not guaranteed.
-        """
+        """Request stopper release only while online. No physical confirmation."""
+        self._ensure_available()
         self._asset.relay_4 = False
 
         return self.get_state()
