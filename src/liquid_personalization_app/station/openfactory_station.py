@@ -157,6 +157,26 @@ class OpenFactoryStation:
             ),
         }
 
+    def scope_status(self) -> int:
+        """Firmware ticket and commanded duty. Never infer motor speed."""
+        attr = getattr(self._asset, "pwm_bench_status", None)
+        word = getattr(attr, "value", attr)
+        if isinstance(word, str) and word.isascii() and word.isdecimal() and len(word) <= 10:
+            word = int(word)
+        if type(word) is not int or not 128 <= word <= 0x7fffffff or (word & 127) > 100:
+            return 0
+        return word
+
+    def send_scope_request(self, word: int) -> None:
+        self._ensure_available()
+        if type(word) is not int or not 0 <= word <= 0x7fffffff:
+            raise ValueError("Invalid scope word")
+        if word and (word < 128 or not 1 <= (word & 127) <= 100):
+            raise ValueError("Invalid ticket or duty")
+        if getattr(self._asset, "pwm_bench_request", None) is None:
+            raise StationUnavailable("Scope request node missing")
+        self._asset.pwm_bench_request = word
+
     def start_conveyor(self) -> StationState:
         """Request conveyor activation through OpenFactory.
 

@@ -45,6 +45,15 @@
 #include <OptaBlue.h> /* Arduino_Opta_Blueprint */
 #include <mbed_rtc_time.h>
 
+// Optional instrument-only build. Requires both independently verified settings.
+// Leave undefined on the normal diagnostic sketch.
+#if defined(BENCH_PWM_PORT) != defined(BENCH_PWM_PERIOD_US)
+#error "Both scope test settings must be supplied together"
+#endif
+#ifdef BENCH_PWM_PORT
+#include "BenchPwmIO.h"
+#endif
+
 #if MBED_HEAP_STATS_ENABLED && MBED_MEM_TRACING_ENABLED && MBED_STACK_STATS_ENABLED
 #include "mbed_mem_trace.h"
 #endif
@@ -476,6 +485,10 @@ void setup()
           int pwm_output_num = 1;
           for (int p = OA_PWM_CH_FIRST; p <= OA_PWM_CH_LAST; p++)
           {
+#ifdef BENCH_PWM_PORT
+            // Never expose raw writes to either channel in the guarded build.
+            if (p == OA_PWM_CH_2 || p == OA_PWM_CH_3) continue;
+#endif
             char pwm_out_name[32] = {0};
             snprintf(pwm_out_name, sizeof(pwm_out_name), "PWM%d", pwm_output_num);
             exp_analog->addPwmOutput(
@@ -564,6 +577,12 @@ void setup()
       }
 #endif
 
+#ifdef BENCH_PWM_PORT
+      if (!scope_pwm::install(opc_ua_server)) {
+        UA_LOG_ERROR(UA_Log_Stdout, UA_LOGCATEGORY_SERVER, "PWM scope interface unavailable");
+        return;
+      }
+#endif
       /* Print some threading related message. */
       UA_LOG_INFO(UA_Log_Stdout, UA_LOGCATEGORY_SERVER,
                   "stack: size = %d | free = %d | used = %d | max = %d",
@@ -632,7 +651,7 @@ void setup()
 
 /* Main Arduino loop: maintain optional expansion modules, blink the
  * status LED, and periodically print the current IP address.
- * There is no local bottle sequence, actuator timeout, or watchdog here.
+ * Only the optional scope build times out PWM. No relay watchdog is present.
  * The 500 ms delay below limits iteration of THIS loop, while the OPC UA
  * server runs on its separate RTOS thread.
  */
@@ -655,9 +674,18 @@ void loop()
       reinterpret_cast<DigitalStSolidExpansion *>(OptaController.getExpansionPtr(i))->updateDigitalOutputs();
   }
 
+#ifdef BENCH_PWM_PORT
+  scope_pwm::tick(millis());
+  delay(10);
+  static uint32_t previousBlink = 0;
+  if (uint32_t(millis() - previousBlink) < 500) return;
+  previousBlink = millis();
+#endif
   /* Toggle main LED signalling progress. */
   digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
+#ifndef BENCH_PWM_PORT
   delay(500);
+#endif
 
   /* Periodically print OPC UA server IP and port. */
   static auto prev_ip_print = millis();

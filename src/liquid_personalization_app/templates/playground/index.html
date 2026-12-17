@@ -8,11 +8,11 @@
 
   <link
     rel="stylesheet"
-    href="{{ url_for('static', filename='playground/css/playground.css', v='station5') }}"
+    href="{{ url_for('static', filename='playground/css/playground.css', v='station6') }}"
   >
 </head>
 
-<body data-practice="{{ 1 if practice else 0 }}" data-station-mode="{{ station_mode }}">
+<body data-scope="{{ 1 if scope else 0 }}" data-practice="{{ 1 if practice else 0 }}" data-station-mode="{{ station_mode }}">
   <main class="app-shell">
 
     <!-- =========================================================
@@ -493,7 +493,7 @@
               </strong>
 
               <span>
-                Main transport line
+                {{ "Isolated PWM output" if scope else "Main transport line" }}
               </span>
 
             </div>
@@ -520,7 +520,7 @@
               type="button"
             >
               <span>▶</span>
-              Start
+              {{ "Pulse 2 s" if scope else "Start" }}
             </button>
 
             <button
@@ -606,7 +606,7 @@
             <div>
 
               <strong>
-                {{ "Conveyor Speed" if practice else "Conveyor PWM preview" }}
+                {{ "Conveyor Speed" if practice else ("PWM duty" if scope else "Conveyor PWM preview") }}
               </strong>
 
               <span>
@@ -619,7 +619,7 @@
 
 
           <div class="pending-chip">
-            {{ "Simulated" if practice else "Preview only" }}
+            {{ "Simulated" if practice else ("Scope only" if scope else "Preview only") }}
           </div>
 
 
@@ -627,7 +627,7 @@
 
             <input
               type="range"
-              id="speed" aria-label="{{ 'Simulated conveyor speed' if practice else 'PWM duty preview only' }}"
+              id="speed" aria-label="{{ 'Simulated conveyor speed' if practice else ('Scope duty percent' if scope else 'PWM duty preview only') }}"
               min="{{ 1 if practice else 0 }}"
               max="100"
               value="{{ initial_speed }}"
@@ -649,6 +649,8 @@
 
           {% if practice %}
           Start the belt to move a bottle. Engage the stopper before Sensor 2 to hold it there.
+          {% elif scope %}
+          <span>Scope test only. Keep the driver and motor disconnected. <span id="scopeStatus" role="status">Waiting for the OPTA.</span></span>
           {% else %}
           <span>No signal is sent to the motor. <span id="previewDetail">Choose a percentage to try in Simulation.</span></span>
           {% endif %}
@@ -973,9 +975,9 @@
   </main>
 
 
-  <script src="{{ url_for('static', filename='playground/js/playground.js', v='station5') }}"></script>
+  <script src="{{ url_for('static', filename='playground/js/playground.js', v='station6') }}"></script>
   {% if practice %}
-  <script src="{{ url_for('static', filename='playground/js/practice.js', v='station5') }}"></script>
+  <script src="{{ url_for('static', filename='playground/js/practice.js', v='station6') }}"></script>
   {% endif %}
 
 </body>

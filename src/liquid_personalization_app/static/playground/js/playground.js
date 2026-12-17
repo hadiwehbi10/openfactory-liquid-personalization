@@ -1,5 +1,6 @@
 // A review link only unlocks the lab tab. Simulation sends no requests.
 const practice = document.body.dataset.practice === "1";
+const scopeMode = !practice && document.body.dataset.scope === "1";
 const sessionName = "liquid.unloadedR4";
 let reviewKey = null;
 if (!practice && window.location.search === "?review=1") {
@@ -35,7 +36,7 @@ function bindDutyPreview(slider, label, detail, link) {
   slider.addEventListener("input", preview);
   slider.disabled = false;
 }
-if (!practice && document.body.dataset.stationMode === "real") {
+if (!practice && !scopeMode && document.body.dataset.stationMode === "real") {
   const link = document.getElementById("practiceLink");
   const detail = document.getElementById("previewDetail");
   if (detail && link) bindDutyPreview(document.getElementById("speed"),
@@ -43,6 +44,7 @@ if (!practice && document.body.dataset.stationMode === "real") {
 }
 
 const state = {
+  scope: null,
   r4Review: null,
   cycle: null,
   conveyorRunning: false,
@@ -100,7 +102,11 @@ async function request(url, options = {}) {
     const response = await fetch(
       window.location.pathname.replace(/\/playground\/?$/, "") + url,
       {
-        headers: reviewKey ? { "X-R4-Review": reviewKey, "X-R4-Cycle": state.cycle || "" } : {},
+        headers: {
+          ...(reviewKey ? { "X-R4-Review": reviewKey, "X-R4-Cycle": state.cycle || "" } : {}),
+          ...(options.json ? {"Content-Type": "application/json"} : {}),
+        },
+        body: options.json ? JSON.stringify(options.json) : undefined,
         method: options.method || "GET",
         cache: "no-store",
         signal: controller.signal,
@@ -169,6 +175,20 @@ function updateControls() {
       state.r4Review !== "engaged";
   }
 
+  if (scopeMode) {
+    const slider = document.getElementById("speed");
+    const scope = connected && reviewKey ? state.scope : null;
+    const ready = Boolean(scope?.ticket && scope.duty === 0);
+    slider.disabled = !ready || state.sending;
+    elements.startConveyorButton.disabled = slider.disabled || Number(slider.value) < 1;
+    elements.stopConveyorButton.disabled = !reviewKey;
+    elements.engageStopperButton.disabled = elements.releaseStopperButton.disabled = true;
+    document.getElementById("scopeStatus").textContent = scope?.duty == null
+      ? "PWM status unknown." : "OPTA reported duty " + scope.duty + "%. Motion unverified.";
+    document.getElementById("stationNotice").textContent =
+      "Isolated scope test only. Keep the driver, motor and stopper disconnected.";
+    return;
+  }
   const switcher = document.getElementById("practiceLink");
   if (switcher) switcher.inert = state.sending || ["engaged", "releasing"].includes(state.r4Review);
   const notice = document.getElementById("stationNotice");
@@ -209,6 +229,7 @@ function applyServerState(serverState) {
     throw new Error("Incomplete station readings");
   }
   state.optaAvailable = availability === "AVAILABLE";
+  state.scope = scopeMode && reviewKey ? serverState.scope : null;
   state.cycle = serverState.r4_cycle || null;
   state.r4Review = state.realMode && reviewKey ? serverState.r4_review : null;
   state.commandsEnabled = !reviewKey && serverState.commands_enabled === true;
@@ -372,11 +393,39 @@ async function sendCommand(button, path, label) {
   }
 }
 
+if (scopeMode) {
+  const slider = document.getElementById("speed");
+  slider.addEventListener("input", () => {
+    document.getElementById("speedValue").textContent = slider.value + "%";
+    updateControls();
+  });
+}
+
+async function sendScope(stop) {
+  const duty = stop ? 0 : Number(document.getElementById("speed").value);
+  if (!reviewKey || (!stop && (elements.startConveyorButton.disabled || !state.scope?.ticket))) return;
+  const ticket = state.scope?.ticket || 0;
+  state.sending = true;
+  state.scope = null;
+  updateControls();
+  try {
+    await request("/api/playground/conveyor/scope", {method: "POST", json: {ticket, duty}});
+    addEvent(stop ? "PWM stop requested" : "PWM pulse requested", "Check the scope trace.");
+  } catch {
+    addEvent("PWM request unconfirmed", "Check the scope trace. No automatic retry.");
+  } finally {
+    state.sending = false;
+    updateControls();
+  }
+}
+
 function startConveyor() {
+  if (scopeMode) return sendScope(false);
   return sendCommand(elements.startConveyorButton, "conveyor/start", "Conveyor start");
 }
 
 function stopConveyor() {
+  if (scopeMode) return sendScope(true);
   return sendCommand(elements.stopConveyorButton, "conveyor/stop", "Conveyor stop");
 }
 

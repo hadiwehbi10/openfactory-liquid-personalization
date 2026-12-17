@@ -10,6 +10,7 @@ from openfactory.kafka import KSQLDBClient
 
 from liquid_personalization_app.recipe import calculate_recipe
 from liquid_personalization_app.r4_review import R4Review
+from liquid_personalization_app.pwm_review import ScopeReview
 from liquid_personalization_app.station import get_station_backend
 from liquid_personalization_app.station.base import StationUnavailable
 
@@ -91,7 +92,12 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
         )
 
         review = None
-        if real and os.getenv("UNLOADED_R4_REVIEW") == "1":
+        scope = None
+        if real and os.getenv("UNLOADED_PWM_REVIEW") == "1":
+            enabled = False
+            if os.getenv("UNLOADED_R4_REVIEW") != "1":
+                scope = ScopeReview()
+        elif real and os.getenv("UNLOADED_R4_REVIEW") == "1":
             enabled = False  # No broad permission, even if misconfigured.
             review = R4Review()
 
@@ -102,17 +108,29 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
             speed = request.args.get("speed", type=int) if practice else None
             initial_speed = (speed if speed and 1 <= speed <= 100 else 40) if practice else 0
             return render_template("playground/index.html", practice=practice, has_lab=real,
-                                   initial_speed=initial_speed,
+                                   scope=bool(scope and not practice), initial_speed=initial_speed,
                                    station_mode="simulation" if practice else mode)
 
         @self.app.get("/api/playground/state")
         def playground_state():
-            read = get_station_backend().get_state
+            station = get_station_backend()
+            read = station.get_state
             snapshot, phase, cycle = review.status(read) if review else (read(), None, None)
-            response = jsonify(**snapshot, station_mode=mode, commands_enabled=enabled,
+            extra = {"scope": scope.snapshot(station, snapshot)} if scope else {}
+            response = jsonify(**snapshot, **extra, station_mode=mode, commands_enabled=enabled,
                                r4_review=phase, r4_cycle=cycle)
             response.headers["Cache-Control"] = "no-store"
             return response
+
+        @self.app.post("/api/playground/conveyor/scope")
+        def scope_command():
+            if not scope:
+                return jsonify(error="Scope output disabled"), 403
+            try:
+                return scope.submit(get_station_backend)
+            except Exception:
+                self.app.logger.exception("Scope request unconfirmed")
+                return jsonify(error="Output unknown. Verify locally."), 503
 
         def command(action: str):
             if not enabled and review is None:
