@@ -135,5 +135,68 @@ A retry cannot resend a reserved job. Unresolved DISPATCHING and UNKNOWN
 states block further work until reconciled. This favours avoiding duplicate
 requests over automatic recovery, even if a crash happened before sending.
 All callers must use the same database. There is no guarantee of exactly
-one physical fill. The next integration needs station-side job tracking,
-completion evidence and reconciliation before releasing the slot.
+one physical fill. Demo 4 adds a virtual station and verifies its result. Recovery of uncertain
+physical outcomes remains open.
+
+## Demo 4. Follow one virtual bottle
+
+**Question.** Can a registered order reach a simulated filling station, and
+does the station withhold dispensing when there is no bottle?
+
+Use the sibling repositories openfactory-liquid-personalization on
+feat/manufacturing-work-orders and openfactory-digital-twin on
+feat/integrated-virtual-station (tested with 476f261). Start Docker and
+open a Bash terminal at the liquid application repository root. The local
+opcua-gateway:latest image must already contain asyncua and OpenFactory.
+
+```bash
+PYTHONPATH=src python -B -m unittest discover -s tests -p 'test_fill_station.py'
+bash scripts/run_virtual_fill.sh
+```
+
+The [launcher](../scripts/run_virtual_fill.sh) copies selected working files
+from both repositories into a disposable container. It disables external
+networking and uses no host mounts. No lab services, physical equipment or
+published ports are needed. A missing image or sibling file stops the run.
+Encryption warnings can appear on this isolated loopback server.
+
+| Test | Expected status | What we verify |
+|---|---|---|
+| LAB-001 with a bottle | COMPLETE | The bottle passes I1, stops at I2, fills to 250 mL in five 50 mL steps and ends with belt and pump off. |
+| LAB-002 without a bottle | FAULT | I2 stays clear, no pump-on command is issued, volume stays at zero and the belt is stopped after the scan limit. |
+
+Each trial uses a fresh virtual plant. Both orders share one temporary
+register. The second order can run only after the first has released the
+station. The second ID is local to this demo and uses the same 250 mL request.
+The limit of nine scans for 250 mL is a test assumption, not a physical timeout.
+
+### Follow the code
+
+1. [The demo](../examples/virtual_fill_demo.py) reads LAB-001.json and calls
+   register and dispatch. The MES hands a FillBottle request to the station.
+2. [FillStationApp](../src/liquid_personalization_app/fill_station.py) checks
+   the saved order and recipe, then claims the accepted job as RUNNING.
+   The [register](../src/liquid_personalization_app/order_register.py) commits
+   the claim before the execution backend can act.
+3. The virtual backend builds the server using the twin's simulation/station_opcua.py.
+   The app-led FillController reads I2, stops the belt and starts and stops
+   pumping through an OPC UA client. The twin models equipment response.
+   The demo checks reported presence and volume against the model at each scan.
+4. The station matches the report to the order and station IDs. Completion
+   requires the target volume, valid position, both outputs off and no fault.
+   The register saves status, UTC timestamps and scan evidence. The demo
+   reopens it to check the history and retry each order before cleanup.
+
+### Limits
+
+COMPLETE refers to the virtual volume operation only. Colour and label
+travel in the request. The model has one pump and cannot demonstrate
+colour mixing, printing or a physical fill. The ID stays in the app and
+register. Only equipment signals cross OPC UA. The MES and station run
+in one Python process with a test-controlled simulation clock. The website,
+OpenFactory gateway and automatic recovery are outside this example.
+
+FAULT and UNKNOWN keep the station occupied. A crash can also leave an
+ACCEPTED or RUNNING order in the register. Reconcile those orders before
+further operation. The demo deletes its temporary database on exit, so
+it provides no long-term archive or protection across separate demo runs.

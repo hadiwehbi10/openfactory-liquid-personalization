@@ -21,6 +21,7 @@ The project currently includes:
 - Initial customer-order and virtual recipe-generation functionality.
 - [Offline work order demos](docs/WORK_ORDERS.md) for validating a bottle request, previewing its recipe and registering it once per ID.
 - [Single-station MES dispatch](docs/WORK_ORDERS.md#demo-3-dispatch-one-fillbottle-request) with a test station that acknowledges requests offline.
+- [Virtual fill demonstration](docs/WORK_ORDERS.md#demo-4-follow-one-virtual-bottle) linking the MES to the digital twin over local OPC UA.
 
 The real dashboard defaults to monitoring only. The simulator supports manual controls. A complete autonomous production sequence and automated filling system have not yet been implemented.
 

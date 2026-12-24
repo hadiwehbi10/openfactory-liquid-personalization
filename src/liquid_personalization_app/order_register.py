@@ -65,6 +65,17 @@ class OrderRegister:
                 )
             """)
 
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS fill_events (
+                    order_id TEXT NOT NULL REFERENCES work_orders(order_id),
+                    station_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL,
+                    evidence_json TEXT NOT NULL,
+                    PRIMARY KEY (order_id, status)
+                )
+            """)
+
     def _connect(self) -> sqlite3.Connection:
         # Never silently recreate a missing file during a request.
         db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
@@ -180,3 +191,41 @@ class OrderRegister:
             db.execute(
                 "UPDATE dispatches SET note = ? WHERE order_id = ?", (notes[status], order_id)
             )
+
+    def record_execution(self, order_id: str, station_id: str, status: str,
+                         evidence: dict) -> None:
+        """Atomically claim a single run or persist its outcome. No automatic restart."""
+        transitions = {
+            "RUNNING": "ACCEPTED",
+            "COMPLETE": "RUNNING",
+            "FAULT": "RUNNING",
+            "UNKNOWN": "RUNNING",
+        }
+        if status not in transitions:
+            raise ValueError("Invalid execution state")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            current = self._lookup(db, order_id)
+            if (current is None or current.station_id != station_id
+                    or current.status != transitions[status]):
+                raise ValueError("Wrong station or unexpected order state")
+            db.execute(
+                """INSERT INTO fill_events
+                   (order_id, station_id, status, recorded_at, evidence_json)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (order_id, station_id, status, datetime.now(timezone.utc).isoformat(),
+                 json.dumps(evidence, allow_nan=False)),
+            )
+            db.execute("UPDATE work_orders SET status = ? WHERE order_id = ?", (status, order_id))
+
+    def execution_history(self, order_id: str) -> list[dict]:
+        """Read the station's execution events in insertion order."""
+        with closing(self._connect()) as db:
+            rows = db.execute(
+                "SELECT * FROM fill_events WHERE order_id = ? ORDER BY rowid", (order_id,)
+            )
+            return [
+                dict(order_id=row["order_id"], station_id=row["station_id"], status=row["status"],
+                     recorded_at=row["recorded_at"], evidence=json.loads(row["evidence_json"]))
+                for row in rows
+            ]
