@@ -2,7 +2,7 @@
 
 A work order describes the product the customer wants. It travels with
 one ID so the dispatcher, station and customer can refer to the same job.
-The current implementation validates the request and previews the recipe.
+The offline implementation validates, previews and registers a request.
 The website still previews orders separately.
 
 ## Demo 1. Validate LAB-001 offline
@@ -43,15 +43,44 @@ For LAB-001 the rgb-base-v1 estimate is 21.43 mL red, 71.43 mL green,
 107.14 mL blue and 50.00 mL base. This model estimates quantities. Actual
 colour matching, dispensing and labelling remain unverified.
 
+## Demo 2. Register one order and retry it
+
+From the same repository root, run the register tests and the offline demo.
+
+```bash
+PYTHONPATH=src python -B -m unittest discover -s tests -p 'test_order_register.py'
+PYTHONPATH=src python -B examples/order_register_demo.py
+```
+
+A separate Python process registers LAB-001 in a temporary SQLite file
+and exits. The parent reopens the file, verifies the receipt and exercises
+both retry cases. The demo removes the temporary database when it finishes.
+
+| Request | Expected outcome |
+|---|---|
+| New ID | Save one record with status RECEIVED, UTC time, normalized request, recipe and recipe version |
+| Same ID and same normalized product | Return the stored record and current status without recalculating the recipe |
+| Same ID and different volume, colour or label | Raise OrderConflict and preserve the original |
+| Different ID and same product | Register a separate order |
+
+[OrderRegister](../src/liquid_personalization_app/order_register.py) uses
+the order ID as the database primary key. A write transaction covers both
+lookup and insertion. Concurrent submissions to the same local file therefore
+cannot both create the same ID. Registration errors propagate to the caller.
+Use get(order_id) for read-only status queries. An unknown ID returns None.
+
 ## Next integration boundary
 
-The future submit action should assign an ID once. The MES should persist
-the request, recipe version and status before dispatch. A retry of an
-identical normalized order should return the stored status. Reusing an ID
-for a different product should be rejected. Neither path should start a
-second fill. These protections require persistent state and are not part of
-this offline validator.
+RECEIVED means the request was saved. It says nothing about station
+acceptance or physical execution. The website is still preview-only.
+The future submit action must reuse the same ID across retries. A fresh
+ID on each click could create multiple orders for the same intended bottle.
 
-The MES will select a capable station. The station will own the sequence
-or delegate decisions to a PLC. Validation alone cannot establish acceptance,
-bottle presence or completion.
+The register requires the same database file across runs. An application
+deployment needs persistent storage outside the disposable container.
+Opening a new path initializes an empty register. A missing file during a
+request raises an error. A temporary demo database is unsuitable for live use.
+
+The MES must still select a capable station and track dispatch and feedback.
+A single receipt cannot guarantee a single physical fill. If delivery or
+completion is uncertain, reconcile the station's state before any retry.
