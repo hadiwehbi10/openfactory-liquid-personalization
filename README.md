@@ -19,6 +19,7 @@ The project currently includes:
 - Arduino firmware exposing the OPTA's I/O through OPC UA.
 - Automated Python and JavaScript tests.
 - Initial customer-order and virtual recipe-generation functionality.
+- [Offline work order demo](docs/WORK_ORDERS.md) for validating a one-bottle request and previewing its recipe.
 
 The real dashboard defaults to monitoring only. The simulator supports manual controls. A complete autonomous production sequence and automated filling system have not yet been implemented.
 
