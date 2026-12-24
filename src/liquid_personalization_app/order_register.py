@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -24,6 +25,9 @@ class OrderRecord:
     recipe_version: str
     received_at: str
     status: str
+    station_id: str | None = None
+    dispatch_at: str | None = None
+    dispatch_note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,15 +55,31 @@ class OrderRegister:
                 )
             """)
 
+            # A separate table keeps existing receipts readable.
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS dispatches (
+                    order_id TEXT PRIMARY KEY NOT NULL REFERENCES work_orders(order_id),
+                    station_id TEXT NOT NULL,
+                    dispatch_at TEXT NOT NULL,
+                    note TEXT NOT NULL
+                )
+            """)
+
     def _connect(self) -> sqlite3.Connection:
         # Never silently recreate a missing file during a request.
         db = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True)
+        db.execute("PRAGMA foreign_keys = ON")
         db.row_factory = sqlite3.Row
         return db
 
     @staticmethod
     def _lookup(db: sqlite3.Connection, order_id: str) -> OrderRecord | None:
-        row = db.execute("SELECT * FROM work_orders WHERE order_id = ?", (order_id,)).fetchone()
+        row = db.execute(
+            """SELECT w.*, d.station_id, d.dispatch_at, d.note
+               FROM work_orders AS w LEFT JOIN dispatches AS d USING (order_id)
+               WHERE w.order_id = ?""",
+            (order_id,),
+        ).fetchone()
         if row is None:
             return None
         return OrderRecord(
@@ -68,6 +88,9 @@ class OrderRegister:
             recipe_version=row["recipe_version"],
             received_at=row["received_at"],
             status=row["status"],
+            station_id=row["station_id"],
+            dispatch_at=row["dispatch_at"],
+            dispatch_note=row["note"],
         )
 
     def get(self, order_id: str) -> OrderRecord | None:
@@ -103,3 +126,57 @@ class OrderRegister:
                  record.recipe_version, record.received_at, record.status),
             )
             return Registration(record, created=True)
+
+    def reserve_dispatch(
+        self, order_id: str, station_id: str, supports: Callable[[OrderRecord], bool]
+    ) -> OrderRecord | None:
+        """Return the saved request only to the caller that won the reservation.
+
+        The capability check is local. No station call runs inside the transaction.
+        """
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            record = self._lookup(db, order_id)
+            if record is None:
+                raise KeyError(order_id)
+            if record.status != "RECEIVED" or record.station_id is not None:
+                return None
+
+            if not supports(record):
+                status, note = "REJECTED", "Unsupported volume or recipe version"
+            else:
+                # One station per register. Hold the slot on uncertain outcomes.
+                busy = db.execute(
+                    """SELECT 1 FROM work_orders
+                       WHERE status NOT IN ('RECEIVED', 'REJECTED', 'COMPLETE') LIMIT 1"""
+                ).fetchone()
+                if busy:
+                    return None
+                status, note = "DISPATCHING", "Reserved, awaiting station reply"
+
+            db.execute(
+                """INSERT INTO dispatches (order_id, station_id, dispatch_at, note)
+                   VALUES (?, ?, ?, ?)""",
+                (order_id, station_id, datetime.now(timezone.utc).isoformat(), note),
+            )
+            db.execute("UPDATE work_orders SET status = ? WHERE order_id = ?", (status, order_id))
+            return record if status == "DISPATCHING" else None
+
+    def record_reply(self, order_id: str, station_id: str, status: str) -> None:
+        """Apply a single acknowledgement only to the matching reservation."""
+        notes = {
+            "ACCEPTED": "Station accepted the job",
+            "REJECTED": "Station declined the job",
+            "UNKNOWN": "Unconfirmed delivery, reconcile before further work",
+        }
+        if status not in notes:
+            raise ValueError("Invalid dispatch outcome")
+        with closing(self._connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            record = self._lookup(db, order_id)
+            if not record or record.status != "DISPATCHING" or record.station_id != station_id:
+                raise ValueError("No matching pending dispatch")
+            db.execute("UPDATE work_orders SET status = ? WHERE order_id = ?", (status, order_id))
+            db.execute(
+                "UPDATE dispatches SET note = ? WHERE order_id = ?", (notes[status], order_id)
+            )

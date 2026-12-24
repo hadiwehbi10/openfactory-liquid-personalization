@@ -69,7 +69,7 @@ lookup and insertion. Concurrent submissions to the same local file therefore
 cannot both create the same ID. Registration errors propagate to the caller.
 Use get(order_id) for read-only status queries. An unknown ID returns None.
 
-## Next integration boundary
+## Storage and identity
 
 RECEIVED means the request was saved. It says nothing about station
 acceptance or physical execution. The website is still preview-only.
@@ -81,6 +81,59 @@ deployment needs persistent storage outside the disposable container.
 Opening a new path initializes an empty register. A missing file during a
 request raises an error. A temporary demo database is unsuitable for live use.
 
-The MES must still select a capable station and track dispatch and feedback.
-A single receipt cannot guarantee a single physical fill. If delivery or
-completion is uncertain, reconcile the station's state before any retry.
+## Demo 3. Dispatch one FillBottle request
+
+The manufacturing execution system (MES) decides whether the one configured
+station can take a registered order. The station will decide how to fill it.
+The [demo station](../examples/mes_dispatch_demo.py) records requests and
+acknowledges them in memory. It has no actuator, PLC or OpenFactory connection.
+
+Run from the repository root. The example removes its temporary database on exit.
+
+```bash
+PYTHONPATH=src python -B -m unittest discover -s tests -p 'test_mes_dispatch.py'
+PYTHONPATH=src python -B examples/mes_dispatch_demo.py
+```
+
+| Order | Decision | Station calls so far |
+|---|---|---|
+| LAB-001, 250 mL | Station accepts the request | 1 |
+| LAB-001 after reopening the database | Return the saved decision | 1 |
+| LAB-002, 500 mL | Reject the unsupported size | 1 |
+| LAB-003, 250 mL | Leave it RECEIVED while LAB-001 occupies the station | 1 |
+
+The demo station advertises only 250 mL and rgb-base-v1. The menu allows
+more sizes. These are example capabilities, independent of lab equipment.
+The request includes label text as product data. The demo does not verify
+labelling, colour, bottle presence or dispensed volume.
+
+### Follow the handoff
+
+1. [dispatch](../src/liquid_personalization_app/mes.py) takes an existing
+   order ID. The application provides the station independently of the order.
+2. [OrderRegister](../src/liquid_personalization_app/order_register.py) checks
+   the saved order against the station's advertised sizes and recipe versions
+   and reserves the single slot in SQLite. The reservation commits before
+   calling the station. The station ID, decision time and note survive reopening.
+3. The MES hands over a FillBottle request with the original order and stored
+   recipe. Only a matching order ID, station ID and Boolean decision can
+   acknowledge or decline it. No motor or pump operations appear in the MES.
+
+### What a retry can do
+
+- RECEIVED means the order has no assignment yet. A busy station leaves it
+  here until another explicit dispatch attempt. There is no background worker.
+- DISPATCHING means a reservation exists. If interrupted, the request might
+  have reached the station. A restart cannot establish that from SQLite alone.
+- ACCEPTED means the station acknowledged the job. The slot remains occupied.
+- REJECTED means the capability check failed or the station explicitly declined.
+  The saved note distinguishes these cases. A rejected job holds no slot.
+- UNKNOWN means an acknowledgement was invalid or a station call failed.
+  The original exception propagates after the register records the uncertainty.
+
+A retry cannot resend a reserved job. Unresolved DISPATCHING and UNKNOWN
+states block further work until reconciled. This favours avoiding duplicate
+requests over automatic recovery, even if a crash happened before sending.
+All callers must use the same database. There is no guarantee of exactly
+one physical fill. The next integration needs station-side job tracking,
+completion evidence and reconciliation before releasing the slot.
