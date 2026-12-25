@@ -37,6 +37,18 @@
   #actual{color:#144fcc}
   i{display:inline-block;width:16px;height:16px;border:1px solid #11264325;
     border-radius:50%;vertical-align:baseline;margin-right:8px}
+  .comparison th,.comparison td{text-align:center}
+  .comparison th:first-child,.comparison td:first-child{text-align:left}
+  .comparison th:last-child,.comparison td:last-child{text-align:right}
+  .comparison td:first-child,.comparison td:last-child{font-weight:650}
+  .comparison .app,.comparison .plc{padding:3px 9px;border-radius:6px;font-weight:650}
+  .comparison .app{color:#1949be;background:#edf3ff}
+  .comparison .plc{color:#00645a;background:#def8f1}
+  @media(max-width:520px){
+    .comparison .app,.comparison .plc{padding:2px;font-size:11px}
+    .comparison th{max-width:38px}
+    .comparison td:last-child{white-space:nowrap}
+  }
   .grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 310px;align-items:start}
   .panel h2+p{margin-top:4px}
   table{border-collapse:collapse;width:100%;margin-top:14px;font-variant-numeric:tabular-nums}
@@ -113,9 +125,39 @@
         <p class="note">The station did not run this order.</p>
       {% endif %}
     </section>
+    {% if comparison %}
+    <section class="panel comparison">
+      <div class="row">
+        <h2>Who controlled the fill?</h2>
+        <span class="pill">3 virtual replays</span>
+      </div>
+      <p class="meta">Same order, fresh station each time. Owners come from recorded commands.
+        PLC means simulated PLC.</p>
+      <table id="ownership" aria-label="Command owners in each virtual replay">
+        <thead><tr><th>Mode</th><th>Belt on</th><th>Belt off</th><th>Pump on</th><th>Pump off</th><th>Volume</th></tr></thead>
+        <tbody>
+        {% for row in comparison.rows %}
+          <tr>
+            <td>{{ {'app':'App','plc':'PLC','hybrid':'Hybrid'}[row.mode] }}</td>
+            {% for role in row.owners %}
+              <td><span class="{{ role }}">{{ 'App' if role == 'app' else 'PLC' }}</span></td>
+            {% endfor %}
+            <td>{{ "%g"|format(row.volume) }} mL</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <p class="meta">All three bottles stopped at I2 and finished with belt and pump off.
+        Last verified {{ comparison.recorded|replace('T',' ') }} UTC.</p>
+    </section>
+    {% elif comparison is not none %}
+    <section class="panel"><h2>Comparison unavailable</h2>
+      <p>The saved replay evidence could not be verified. The original order is unchanged.</p>
+    </section>
+    {% endif %}
     <div class="grid">
       <section class="panel">
-        <h2>Station record</h2>
+        <h2>Original station record</h2>
         {% if report %}
           <p>Final outputs &middot; Belt {{ output(report.belt_on) }} &middot; Pump {{ output(report.pump_on) }}</p>
           {% if report.scans %}

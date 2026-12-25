@@ -7,6 +7,7 @@ from pathlib import Path
 
 from flask import Flask, abort, render_template
 
+from .control_comparison import comparison_rows
 from .work_order import WorkOrder
 
 PENDING = {"RECEIVED", "DISPATCHING", "ACCEPTED", "RUNNING"}
@@ -49,7 +50,7 @@ def read_snapshot(path: Path, key: str | None):
                         received=row["received_at"], events=events, report=report)
 
 
-def create_operator_site(path: Path) -> Flask:
+def create_operator_site(path: Path, reports: Path | None = None) -> Flask:
     """Separate, local-only site. No POST handlers, command APIs or customer sessions."""
     app = Flask("liquid_personalization_app", static_folder=None)
 
@@ -73,8 +74,11 @@ def create_operator_site(path: Path) -> Flask:
             return "Order register unavailable. Refresh to retry.", 503
         if key is not None and job is None:
             abort(404)
+        comparison = None
+        if reports and job and job["status"] == "COMPLETE" and job["report"]:
+            comparison = comparison_rows(reports, job["order"])
         refresh = key is None or job["status"] in PENDING
         return render_template("operator.html", recent=recent, job=job, pinned=key is not None,
-                               refresh=refresh)
+                               refresh=refresh, comparison=comparison)
 
     return app

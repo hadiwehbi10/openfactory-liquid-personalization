@@ -279,7 +279,7 @@ docker exec -w /tmp ofa-customer-web python -B -m unittest discover -s tests -p 
 docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}Operator volume writable = {{.RW}}{{end}}{{end}}' ofa-fill-operator
 ```
 
-Expect 14 passing tests and `Operator volume writable = false`. If a page
+Expect 21 passing tests and `Operator volume writable = false`. If a page
 is unreachable from Windows, forward both ports in the VS Code Ports tab.
 
 1. Open the [operator view](http://127.0.0.1:14027/) and the
@@ -314,3 +314,67 @@ mode. It can inspect orders across customer sessions. Keep both sites local
 and use sample data only. This demo has no operator authentication, live
 equipment connection, color mixing or printing. It uses the same app-led
 virtual backend as Demo 4. No new latency measurement is involved.
+
+## Demo 7. Compare control for one customer order
+
+**Question.** Can we keep the product request unchanged while moving the
+decisions about the belt and pump between an application and a simulated PLC?
+
+Use the same two repositories and Docker images as Demo 5. The twin branch
+must include `examples/fill_request.yml`. If you have just updated the code,
+finish any active order and stop the old demo before starting the new one.
+
+1. In the liquid personalization repository, run `bash scripts/customer_demo.sh`.
+2. Submit a 250 mL bottle on the [customer site](http://127.0.0.1:14026/).
+   Wait for COMPLETE and keep its ID. A previous completed order also works.
+3. Run the comparison in the same terminal. The default is the newest
+   submission. If it has not completed, the command stops.
+
+```bash
+bash scripts/customer_demo.sh compare
+```
+
+4. Open the order URL printed in the terminal. The [operator site](http://127.0.0.1:14027/)
+   shows the latest order automatically. Refresh an already pinned order.
+   Match the ID with the customer receipt. Inspect **Who controlled the fill?**
+   and the original station record below it.
+5. To compare a specific order, append its full ID after `compare`. To end
+   the demo, run `bash scripts/customer_demo.sh stop`.
+
+| Mode | Start belt | Stop belt at I2 | Start pump | Stop pump | Example volume |
+|---|---|---|---|---|---|
+| App | App | App | App | App | 250 mL |
+| PLC | PLC | PLC | PLC | PLC | 250 mL |
+| Hybrid | App | PLC | App | App | 250 mL |
+
+The product still specifies volume, color and label. It contains no
+controller selection. The ordinary customer worker runs one app-led fill.
+The extra trials are connected virtual replays of the same saved FillBottle
+request. They bypass a second MES dispatch. Each uses a fresh station with
+the same sensor mapping, 50 mL dose and order interface. Only total volume
+is simulated. The model does not mix colors or print labels.
+
+### Follow the evidence
+
+- [The comparison](../examples/compare_customer_order.py) opens the order
+  register read-only. It checks the completion report, product and saved
+  recipe before reconstructing the request.
+- [The virtual backend](../examples/virtual_fill_demo.py) runs the twin's
+  `simulation/fill_control.py` twice per trial, once per role in a shared
+  Python process. The app uses an OPC UA client. The simulated PLC uses
+  station-side nodes. In PLC mode the app sends the volume once and reads
+  completion. In Hybrid the PLC stops the belt before the app starts filling.
+- [The evidence checks](../src/liquid_personalization_app/control_comparison.py)
+  verify both write histories, bottle position, I2 presence, every volume
+  increment, and the final output states. The operator table derives the
+  owners from recorded writes. The result establishes connected behavior
+  under these assumptions. It does not establish outage behavior, physical
+  performance or which architecture is best.
+
+The comparison container has external networking disabled. Successful
+results are saved separately in volume `ofa-fill-comparisons-v1` under
+`comparisons/<order_id>.json`. The operator mounts this volume read-only.
+Repeating the command replaces that order's last verified comparison only
+after all modes pass. A failed attempt leaves the earlier result in place.
+Check the displayed verification date. The order register and original
+receipt stay unchanged.

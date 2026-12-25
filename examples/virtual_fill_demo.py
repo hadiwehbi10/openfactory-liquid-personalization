@@ -24,10 +24,19 @@ LOOPBACK = "opc.tcp://127.0.0.1:48630/station/"
 
 
 async def execute(job: FillBottle, *, supply_bottle: bool) -> FillReport:
-    """Use the twin's app-led policy over OPC UA. The plant has no order target."""
+    """The ordinary customer worker continues to execute exactly one app-led fill."""
+    report, _, _ = await run_control(job, supply_bottle=supply_bottle, mode="app")
+    return report
+
+
+async def run_control(job: FillBottle, *, supply_bottle: bool, mode: str,
+                      compare: bool = False) -> tuple[FillReport, list, list]:
+    """App writes cross loopback OPC UA. Simulated PLC writes use station-side nodes."""
+    if mode not in ("app", "plc", "hybrid"):
+        raise ValueError("Unknown control mode")
     if ENDPOINT != LOOPBACK:
         raise ValueError("Expected the isolated twin endpoint")
-    server, config, sources = await build_station()
+    server, config, sources = await build_station(with_order=compare or mode == "plc")
     device = config["devices"]["virtual_opta_lab"]
     connector = device["connector"]
     if device["uuid"] != "VIRTUAL-OPTA-LAB-001" or connector["server"]["uri"] != LOOPBACK:
@@ -48,12 +57,19 @@ async def execute(job: FillBottle, *, supply_bottle: bool) -> FillReport:
                 raise RuntimeError("Unexpected initial output")
         if await nodes["bottle_ml"].read_value() != 0.0:
             raise RuntimeError("Expected an empty bottle")
-        controller = FillController("app", "app", nodes, sensor)
+        if "fill_done" in nodes and (await nodes["fill_done"].read_value() is not False
+                                     or await nodes["fill_request_ml"].read_value() != 0.0):
+            raise RuntimeError("Expected an idle order interface")
+        controller = FillController(mode, "app", nodes, sensor)
+        local = FillController(mode, "plc", sources["opta_lab"], sensor)
         await controller.submit(target)
+        # Let the local controller accept a PLC-led order before movement begins.
+        await local.scan()
         fault = None
         # Two movement steps, one step per dose and two extra observation steps.
         for step in range(1, 5 + target // FLOW):
             await tick(plant, sources["opta_lab"])
+            await local.scan()
             await controller.scan()
             present = sensor.is_detected(await nodes["digital_input_i2"].read_value())
             amount = await nodes["bottle_ml"].read_value()
@@ -65,10 +81,12 @@ async def execute(job: FillBottle, *, supply_bottle: bool) -> FillReport:
             # Independent plant state is an oracle for this demo, never a controller input.
             if present is not (position == "sensor_2") or amount != plant.bottle_ml:
                 raise RuntimeError("OPC UA feedback disagrees with model")
-            if controller.fault:
+            if controller.fault or local.fault:
                 fault = "Controller fault"
                 break
             if controller.done:
+                if local.done != (mode == "plc"):
+                    raise RuntimeError("Inconsistent PLC completion feedback")
                 break
         else:
             fault = "No bottle at I2" if not any(s["i2_present"] for s in scans) else "Fill limit"
@@ -78,10 +96,11 @@ async def execute(job: FillBottle, *, supply_bottle: bool) -> FillReport:
             await nodes["relay_2"].write_value(False)
             belt = await nodes["relay_2"].read_value()
             pump = await nodes["pump_enabled"].read_value()
-        if not supply_bottle and ("pump_enabled", True) in controller.actions:
+        if not supply_bottle and ("pump_enabled", True) in controller.actions + local.actions:
             raise RuntimeError("Unexpected pump command in the missing-bottle case")
-        return FillReport(job.order.order_id, CAPS.station_id, present, amount,
-                          belt, pump, fault, scans)
+        report = FillReport(job.order.order_id, CAPS.station_id, present, amount,
+                            belt, pump, fault, scans)
+        return report, controller.actions, local.actions
 
 
 async def trial(path: Path, order: WorkOrder, supply_bottle: bool) -> None:

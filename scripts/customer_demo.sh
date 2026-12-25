@@ -6,6 +6,7 @@ site=ofa-customer-web
 worker=ofa-customer-twin
 operator=ofa-fill-operator
 volume=ofa-customer-orders-v1
+reports=ofa-fill-comparisons-v1
 label=io.openfactory.demo.customer
 web_image=liquid-personalization-app:lab-20261102
 twin_image=opcua-gateway:latest
@@ -31,8 +32,20 @@ case "${1:-start}" in
     done
     echo "Demo stopped. The order volume is retained."
     exit 0 ;;
+  compare)
+    if (( $# > 2 )); then echo "Usage: bash scripts/customer_demo.sh compare [ORDER_ID]" >&2; exit 2; fi
+    if ! owned "$operator" || ! running "$operator"; then
+      echo "Start the customer demo first." >&2
+      exit 1
+    fi
+    for name in "$volume" "$reports"; do
+      test "$(docker volume inspect -f '{{index .Labels "io.openfactory.demo.customer"}}' "$name")" = v1
+    done
+    shift
+    exec bash scripts/run_virtual_fill.sh --compare "$@"
+    ;;
   start) ;;
-  *) echo "Usage: bash scripts/customer_demo.sh [start|stop]" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/customer_demo.sh [start|stop|compare [ORDER_ID]]" >&2; exit 2 ;;
 esac
 
 if owned "$site" && owned "$worker" && owned "$operator" && ready; then
@@ -50,8 +63,10 @@ twin="$(cd ../openfactory-digital-twin && pwd)"
 docker image inspect "$web_image" "$twin_image" >/dev/null
 docker volume create --label "$label=v1" "$volume" >/dev/null
 test "$(docker volume inspect -f '{{index .Labels "io.openfactory.demo.customer"}}' "$volume")" = v1
-docker run --rm --pull=never --network none --user 0:0 -v "$volume:/data" \
-  --entrypoint sh "$web_image" -ec 'mkdir -p /data/customer && chown 1000:1000 /data/customer'
+docker volume create --label "$label=v1" "$reports" >/dev/null
+test "$(docker volume inspect -f '{{index .Labels "io.openfactory.demo.customer"}}' "$reports")" = v1
+docker run --rm --pull=never --network none --user 0:0 -v "$volume:/data" -v "$reports:/reports" \
+  --entrypoint sh "$web_image" -ec 'mkdir -p /data/customer /reports/comparisons && chown 1000:1000 /data/customer /reports/comparisons'
 
 common=(--rm --pull=never --label "$label=v1" --label traefik.enable=false
         --user 1000:1000 -w /tmp -e PYTHONPATH=/tmp/src:/tmp
@@ -70,16 +85,18 @@ ids+=("$web_id")
 station_id=$(docker create "${common[@]}" -v "$volume:/data" --name "$worker" --network none \
   "$twin_image" -B -u examples/customer_worker.py)
 ids+=("$station_id")
-operator_id=$(docker create "${common[@]}" -v "$volume:/data:ro" --name "$operator" --network bridge \
+operator_id=$(docker create "${common[@]}" -v "$volume:/data:ro" -v "$reports:/reports:ro" \
+  --name "$operator" --network bridge \
   -p 127.0.0.1:14027:4000 "$web_image" -B -u examples/operator_web.py)
 ids+=("$operator_id")
 
 pkg=src/liquid_personalization_app
-tar --mode='u+rwX,go+rX' -cf - "$pkg"/{__init__,recipe,work_order,operator_view}.py \
+tar --mode='u+rwX,go+rX' -cf - "$pkg"/{__init__,recipe,work_order,operator_view,control_comparison}.py \
   "$pkg/templates/operator.html" examples/operator_web.py | docker cp - "$operator_id:/tmp"
 shared=("$pkg"/{__init__,recipe,work_order,order_register}.py)
 tar --mode='u+rwX,go+rX' -cf - "${shared[@]}" "$pkg/customer.py" examples/customer_web.py \
-  "$pkg/operator_view.py" "$pkg/templates/operator.html" tests/{test_customer_orders,test_operator_view}.py \
+  "$pkg"/{operator_view,control_comparison,mes}.py examples/compare_customer_order.py \
+  "$pkg/templates/operator.html" tests/{test_customer_orders,test_operator_view,test_control_comparison}.py \
   "$pkg"/templates/{index,order_result,order_status}.html | docker cp - "$web_id:/tmp"
 tar --mode='u+rwX,go+rX' -cf - "${shared[@]}" "$pkg"/{mes,fill_station}.py \
   examples/{customer_worker,virtual_fill_demo}.py \
