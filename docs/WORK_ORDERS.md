@@ -279,7 +279,7 @@ docker exec -w /tmp ofa-customer-web python -B -m unittest discover -s tests -p 
 docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}Operator volume writable = {{.RW}}{{end}}{{end}}' ofa-fill-operator
 ```
 
-Expect 21 passing tests and `Operator volume writable = false`. If a page
+Expect 28 passing tests and `Operator volume writable = false`. If a page
 is unreachable from Windows, forward both ports in the VS Code Ports tab.
 
 1. Open the [operator view](http://127.0.0.1:14027/) and the
@@ -378,3 +378,65 @@ Repeating the command replaces that order's last verified comparison only
 after all modes pass. A failed attempt leaves the earlier result in place.
 Check the displayed verification date. The order register and original
 receipt stay unchanged.
+
+## Demo 8. Replay an interruption for one order
+
+**Question.** If the controller app loses contact, can the station still
+position the bottle, stop the pump at the target and report completion?
+
+Use the two working trees from Demo 7, including the matching update to
+`examples/fill_ownership.py` in the twin. Run both commands in the liquid
+personalization repository. Use the most recent completed submission or
+append a specific completed order ID after `interruptions`. A pending
+latest submission blocks the default replay.
+
+```bash
+bash scripts/customer_demo.sh
+bash scripts/customer_demo.sh interruptions
+```
+
+1. Wait for **15 traces verified**. Open the printed operator link.
+2. Match the receipt ID and target. Under **What happened when the app lost
+   contact?**, compare the two points where the OPC UA session closed.
+3. Expand **Controller app exited** and **Connected baseline**. Look at
+   the bottle, outputs and volume separately from **App confirmed**.
+4. Check the original receipt. The comparison reads the order register
+   without submitting another order. Run `bash scripts/customer_demo.sh stop`
+   when finished.
+
+### Example with a 500 mL order
+
+| Interruption | App | Simulated PLC | Hybrid |
+|---|---|---|---|
+| None | 500 mL, outputs off | 500 mL, outputs off | 500 mL, outputs off |
+| At I1 | Bottle exits, belt stays on, 0 mL | 500 mL, outputs off | Belt stops at I2, 0 mL |
+| At 100 mL | 550 mL, pump still on | 500 mL, outputs off | 550 mL, pump still on |
+
+The PLC owns the belt stop in Hybrid, but the app owns both pump decisions.
+That explains why Hybrid can position the bottle after losing contact and
+still miss the pump stop. In interrupted PLC trials the station completes
+locally while the app lacks confirmation. The operator view reads the
+research trace afterward. It does not imply real-time visibility during loss.
+
+### How the evidence is produced
+
+- [The runner](../examples/interrupt_customer_order.py) loads the original
+  FillBottle and calls the twin's existing two-process experiment. Only
+  the target volume is used for control. The app either exits cleanly or
+  closes its OPC UA session and stays alive. The simulated station keeps
+  advancing in both cases. This does not stop any OpenFactory service.
+- Three modes each run once connected and once per combination of two
+  mechanisms and two triggers. The triggers are I1 and a pump-on scan at
+  100 mL (50 mL for a 100 mL bottle). One additional observation after the
+  planned finish shows whether the pump stopped. A 50 mL excess is the
+  last sample of a continuing fill. It is not an automatic cutoff.
+- [The verifier](../src/liquid_personalization_app/interruption_evidence.py)
+  checks every scan, both controller write histories, the interruption
+  scan and confirmation flags. A pass means the model reproduced the
+  expected behavior, including cases where an output stayed on.
+- All 15 traces are saved in the separate Docker volume
+  `ofa-fill-comparisons-v1` under `comparisons/<order_id>.interruptions.json`.
+  A successful rerun replaces the previous set for that ID. Check the UTC
+  timestamp. Demo 7 results are kept separately. These are deterministic
+  virtual cases without physical equipment, timing benchmarks or automatic
+  recovery.

@@ -25,6 +25,7 @@ The project currently includes:
 - [Customer website demo](docs/WORK_ORDERS.md#demo-5-submit-a-virtual-fill-from-the-website) for previewing a bottle, submitting one virtual fill and reopening its receipt.
 - [Operator view](docs/WORK_ORDERS.md#demo-6-review-the-same-order-at-the-fill-station) to compare the requested volume with the recorded bottle position, outputs and fill volume.
 - [Compare control architectures](docs/WORK_ORDERS.md#demo-7-compare-control-for-one-customer-order) using the same saved product and recorded app and simulated PLC commands.
+- [Replay an interruption](docs/WORK_ORDERS.md#demo-8-replay-an-interruption-for-one-order) to see which decisions still occur after the app exits or disconnects.
 
 The real dashboard defaults to monitoring only. The simulator supports manual controls. A complete autonomous production sequence and automated filling system have not yet been implemented.
 

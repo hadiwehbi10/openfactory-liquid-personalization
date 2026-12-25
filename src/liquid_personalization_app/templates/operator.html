@@ -49,6 +49,16 @@
     .comparison th{max-width:38px}
     .comparison td:last-child{white-space:nowrap}
   }
+  .trials details{margin-top:14px;border-top:1px solid #dce5f0;padding-top:12px}
+  .trials summary{cursor:pointer;color:#1645ab;font-weight:650}
+  .trials caption{text-align:left;font-weight:700;color:#233855;margin-top:5px}
+  .trials th{width:16%;letter-spacing:.025em}
+  .trials .held{font-weight:700;color:#9c4100;background:#fff2e5;padding:2px 5px;border-radius:5px}
+  .trials .met{color:#076446;font-weight:700}
+  @media(max-width:520px){
+    .trials th{font-size:10px;text-transform:none;width:auto}
+    .trials td{font-size:11px}
+  }
   .grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 310px;align-items:start}
   .panel h2+p{margin-top:4px}
   table{border-collapse:collapse;width:100%;margin-top:14px;font-variant-numeric:tabular-nums}
@@ -153,6 +163,51 @@
     {% elif comparison is not none %}
     <section class="panel"><h2>Comparison unavailable</h2>
       <p>The saved replay evidence could not be verified. The original order is unchanged.</p>
+    </section>
+    {% endif %}
+    {% if interruptions %}
+    <section class="panel trials" id="interruptions">
+      <div class="row">
+        <h2>What happened when the app lost contact?</h2>
+        <span class="pill">15 virtual replays</span>
+      </div>
+      <p class="meta">Target {{ order.volume_ml }} mL. The simulated PLC could finish the fill locally.
+        The disconnected app could not confirm completion.</p>
+      {% for kind, title in [('disconnect','OPC UA session closed'), ('exit','Controller app exited'),
+                             (none,'Connected baseline')] %}
+        <details {% if kind == 'disconnect' %}open{% endif %}>
+          <summary>{{ title }}</summary>
+          {% for group in interruptions.groups if group.failure == kind %}
+          <table>
+            <caption>{% if group.trigger == 'I1' %}Contact lost at I1, before positioning
+              {% elif group.trigger %}Contact lost at {{ group.trigger[:-2] }} mL, while filling
+              {% else %}No interruption{% endif %}</caption>
+            <thead><tr><th>Mode</th><th>Bottle</th><th>Belt</th><th>Pump</th><th>Volume</th><th>App confirmed</th></tr></thead>
+            <tbody>
+            {% for trial in group.rows %}
+              <tr>
+                <td>{{ {'app':'App','plc':'PLC','hybrid':'Hybrid'}[trial.mode] }}</td>
+                <td>{{ 'At I2' if trial.position == 'sensor_2' else 'Exited' }}</td>
+                {% for on in (trial.belt,trial.pump) %}
+                  <td>{% if on %}<span class="held">On</span>{% else %}Off{% endif %}</td>
+                {% endfor %}
+                <td><span class="{{ 'held' if trial.amount > order.volume_ml else 'met' if trial.amount == order.volume_ml else '' }}">{{ '%g'|format(trial.amount) }} mL</span></td>
+                <td>{{ 'Yes' if trial.confirmed else 'No' }}</td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          {% endfor %}
+        </details>
+      {% endfor %}
+      <p class="note">Last observation before reset, one step past the planned finish.
+        An output marked On remained commanded on until cleanup. The extra 50 mL reflects
+        where the test ended. No automatic cutoff was observed in those runs.</p>
+      <p class="meta">Verified {{ interruptions.recorded }} UTC. The original receipt is unchanged.</p>
+    </section>
+    {% elif interruptions is not none %}
+    <section class="panel"><h2>Interruption results unavailable</h2>
+      <p>The saved trials did not pass verification. The original receipt is unchanged.</p>
     </section>
     {% endif %}
     <div class="grid">

@@ -32,8 +32,9 @@ case "${1:-start}" in
     done
     echo "Demo stopped. The order volume is retained."
     exit 0 ;;
-  compare)
-    if (( $# > 2 )); then echo "Usage: bash scripts/customer_demo.sh compare [ORDER_ID]" >&2; exit 2; fi
+  compare|interruptions)
+    study=$1
+    if (( $# > 2 )); then echo "Usage: bash scripts/customer_demo.sh $study [ORDER_ID]" >&2; exit 2; fi
     if ! owned "$operator" || ! running "$operator"; then
       echo "Start the customer demo first." >&2
       exit 1
@@ -42,10 +43,10 @@ case "${1:-start}" in
       test "$(docker volume inspect -f '{{index .Labels "io.openfactory.demo.customer"}}' "$name")" = v1
     done
     shift
-    exec bash scripts/run_virtual_fill.sh --compare "$@"
+    exec bash scripts/run_virtual_fill.sh "--$study" "$@"
     ;;
   start) ;;
-  *) echo "Usage: bash scripts/customer_demo.sh [start|stop|compare [ORDER_ID]]" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/customer_demo.sh [start|stop|compare|interruptions] [ORDER_ID]" >&2; exit 2 ;;
 esac
 
 if owned "$site" && owned "$worker" && owned "$operator" && ready; then
@@ -91,12 +92,12 @@ operator_id=$(docker create "${common[@]}" -v "$volume:/data:ro" -v "$reports:/r
 ids+=("$operator_id")
 
 pkg=src/liquid_personalization_app
-tar --mode='u+rwX,go+rX' -cf - "$pkg"/{__init__,recipe,work_order,operator_view,control_comparison}.py \
+tar --mode='u+rwX,go+rX' -cf - "$pkg"/{__init__,recipe,work_order,operator_view,control_comparison,interruption_evidence}.py \
   "$pkg/templates/operator.html" examples/operator_web.py | docker cp - "$operator_id:/tmp"
 shared=("$pkg"/{__init__,recipe,work_order,order_register}.py)
 tar --mode='u+rwX,go+rX' -cf - "${shared[@]}" "$pkg/customer.py" examples/customer_web.py \
-  "$pkg"/{operator_view,control_comparison,mes}.py examples/compare_customer_order.py \
-  "$pkg/templates/operator.html" tests/{test_customer_orders,test_operator_view,test_control_comparison}.py \
+  "$pkg"/{operator_view,control_comparison,interruption_evidence,mes}.py examples/compare_customer_order.py \
+  "$pkg/templates/operator.html" tests/{test_customer_orders,test_operator_view,test_control_comparison,test_interruption_evidence}.py \
   "$pkg"/templates/{index,order_result,order_status}.html | docker cp - "$web_id:/tmp"
 tar --mode='u+rwX,go+rX' -cf - "${shared[@]}" "$pkg"/{mes,fill_station}.py \
   examples/{customer_worker,virtual_fill_demo}.py \

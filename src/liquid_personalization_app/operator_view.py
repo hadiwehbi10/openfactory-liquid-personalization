@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Flask, abort, render_template
 
 from .control_comparison import comparison_rows
+from .interruption_evidence import read_interruptions
 from .work_order import WorkOrder
 
 PENDING = {"RECEIVED", "DISPATCHING", "ACCEPTED", "RUNNING"}
@@ -74,11 +75,12 @@ def create_operator_site(path: Path, reports: Path | None = None) -> Flask:
             return "Order register unavailable. Refresh to retry.", 503
         if key is not None and job is None:
             abort(404)
-        comparison = None
+        comparison = interruptions = None
         if reports and job and job["status"] == "COMPLETE" and job["report"]:
             comparison = comparison_rows(reports, job["order"])
+            interruptions = read_interruptions(reports, job["order"])
         refresh = key is None or job["status"] in PENDING
         return render_template("operator.html", recent=recent, job=job, pinned=key is not None,
-                               refresh=refresh, comparison=comparison)
+                               refresh=refresh, comparison=comparison, interruptions=interruptions)
 
     return app
