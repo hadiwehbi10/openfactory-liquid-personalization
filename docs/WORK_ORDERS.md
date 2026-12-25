@@ -209,7 +209,8 @@ order without choosing a controller or sending commands to equipment?
 
 Use the VS Code Bash terminal in the liquid personalization repository on
 `feat/manufacturing-work-orders`. Keep the digital twin repository beside it
-on `feat/integrated-virtual-station`. Docker needs the existing local images
+on `feat/integrated-virtual-station`. The launcher also opens the operator site for Demo 6 on port 14027.
+Docker needs the existing local images
 `liquid-personalization-app:lab-20261102` and `opcua-gateway:latest`.
 The launcher copies selected files from both working trees at startup.
 No lab equipment or running OpenFactory services are needed.
@@ -262,3 +263,54 @@ an interrupted reservation or run holds the queue for review. Restarting
 does not replay claimed jobs. Unclaimed RECEIVED orders remain eligible.
 Stopping the demo keeps the register and session key. Stop and start again
 after source changes to refresh the copied files.
+
+## Demo 6. Review the same order at the fill station
+
+**Question.** How can an operator verify what the virtual station actually
+did for a customer's request? Both pages use one order ID. The station
+report supplies the observed volume independently of the requested target.
+
+Start both sites from the same repository and terminal as Demo 5. The
+tests use temporary databases and leave your demo orders alone.
+
+```bash
+bash scripts/customer_demo.sh
+docker exec -w /tmp ofa-customer-web python -B -m unittest discover -s tests -p 'test_*.py'
+docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}Operator volume writable = {{.RW}}{{end}}{{end}}' ofa-fill-operator
+```
+
+Expect 14 passing tests and `Operator volume writable = false`. If a page
+is unreachable from Windows, forward both ports in the VS Code Ports tab.
+
+1. Open the [operator view](http://127.0.0.1:14027/) and the
+   [customer website](http://127.0.0.1:14026/) side by side. The operator
+   sees the last submitted order or an empty register.
+2. Preview a 250 mL bottle with a distinctive label. The preview is private
+   to the customer. The operator page should still show its previous state.
+3. Submit the virtual fill once. The operator page checks the latest order
+   every five seconds. Match the order ID, label and target on both pages.
+4. Verify COMPLETE and 250 mL recorded. In the station record, find the
+   bottle at I1 with the belt on, then at I2 with the belt off. The five
+   doses add 50 mL each. The pump is off at 250 mL. These are stored
+   simulation steps. They appear together after the run.
+5. Select **Keep this order open**. Submit a new 100 mL order. The pinned
+   page keeps the 250 mL result. **Follow latest order** shows the new ID
+   and 100 mL. Refreshing either receipt never requests another fill.
+
+After all work finishes, run `bash scripts/customer_demo.sh stop`. The
+launcher stops all three demo containers and retains the order volume.
+
+### What the operator can verify
+
+[The reader](../src/liquid_personalization_app/operator_view.py) loads one
+SQLite snapshot of the order, dispatch and execution history. A missing
+report means unconfirmed volume. Zero is shown only when reported. The
+last scan may precede shutdown, so the final output states are separate.
+The bottle position is model state. I2 is the normalized presence signal.
+
+[The operator server](../examples/operator_web.py) has no command routes.
+Its container mounts the volume read-only and SQLite opens it in read-only
+mode. It can inspect orders across customer sessions. Keep both sites local
+and use sample data only. This demo has no operator authentication, live
+equipment connection, color mixing or printing. It uses the same app-led
+virtual backend as Demo 4. No new latency measurement is involved.

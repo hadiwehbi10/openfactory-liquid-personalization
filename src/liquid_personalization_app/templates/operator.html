@@ -1,0 +1,161 @@
+{% macro output(value) -%}{% if value is true %}<span class="active">On</span>{% elif value is false %}Off{% else %}Unknown{% endif %}{%- endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+{% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}
+<title>Fill station | OpenFactory</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4f7fc;color:#152440;font:15px/1.5 system-ui,sans-serif}
+  main{max-width:1160px;margin:auto;padding:24px}
+  header,.row,.brand,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  header,.row{justify-content:space-between}
+  header{border-bottom:1px solid #d8e2ef;padding-bottom:20px}
+  .brand{color:#1949be;font-weight:750;font-size:18px}
+  .brand b{background:#245ce5;border-radius:10px;color:white;padding:5px 8px}
+  h1,h2,p,dl,dd{margin:0}
+  h1{font-size:clamp(28px,4vw,38px);letter-spacing:-.04em}
+  h2{font-size:19px;letter-spacing:-.02em}
+  .intro{margin:25px 0 20px}
+  p,dt,small,header{color:#53647e;font-size:14px}
+  a{color:#154cc6;text-underline-offset:3px}
+  a:hover{color:#132b5d}
+  code{font:600 14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}
+  .panel{border:1px solid #dce5f0;border-radius:18px;background:white;padding:22px;
+    box-shadow:0 6px 24px #263c6306;margin-bottom:18px}
+  .label,th{font-size:12px;font-weight:750;letter-spacing:.07em;text-transform:uppercase;color:#546886}
+  .pill{font-size:12px;letter-spacing:.04em;font-weight:750;color:#254fb9;
+    background:#eaf1ff;padding:5px 11px;border-radius:30px}
+  .COMPLETE{background:#ddf7ed;color:#0b644b}
+  .UNKNOWN,.REJECTED,.FAULT{background:#fff0df;color:#8a380e}
+  dl{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;gap:16px;margin:20px 0;
+     padding:18px 0;border-block:1px solid #e6eaf2}
+  dl div{min-width:0}
+  dd{font-size:20px;font-weight:650;letter-spacing:-.02em;overflow-wrap:anywhere;margin-top:3px}
+  #actual{color:#144fcc}
+  i{display:inline-block;width:16px;height:16px;border:1px solid #11264325;
+    border-radius:50%;vertical-align:baseline;margin-right:8px}
+  .grid{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 310px;align-items:start}
+  .panel h2+p{margin-top:4px}
+  table{border-collapse:collapse;width:100%;margin-top:14px;font-variant-numeric:tabular-nums}
+  th,td{text-align:left;padding:9px 4px;border-bottom:1px solid #e6ebf4}
+  th:last-child,td:last-child{text-align:right}
+  tr:last-child td{border:none}
+  .active{font-weight:700;color:#174ec7}
+  .dose{display:flex;align-items:center;justify-content:flex-end;gap:10px;white-space:nowrap}
+  .dose span{min-width:58px}
+  .track{width:55%;height:8px;border-radius:4px;background:#eaf0fa;overflow:hidden}
+  .track b{display:block;background:#3d76ed;height:100%}
+  .meta{margin-top:8px}
+  .note{margin-top:16px;padding:13px;background:#f2f6fe;border-radius:10px;color:#354c75}
+  .recent{display:block;padding:14px 0;text-decoration:none;border-bottom:1px solid #e2e9f4}
+  .recent:last-child{padding-bottom:0;border:none}
+  .recent:hover code{text-decoration:underline}
+  .recent code{display:block;font-size:13px;margin-bottom:5px}
+  .recent[aria-current]{color:#172a4c}
+  .recent[aria-current] code:before{content:"";display:inline-block;background:#245ce5;
+     width:8px;height:8px;border-radius:50%;margin-right:6px}
+  footer{color:#53647e;font-size:13px;margin:5px 0 24px}
+  @media(max-width:930px){.grid{grid-template-columns:1fr;gap:0}dl{grid-template-columns:1fr 1fr}}
+  @media(max-width:600px){
+    main{padding:14px}.panel{padding:14px}dl{gap:12px}dd{font-size:17px}
+    .track{display:none}th,td{font-size:12px;letter-spacing:0;padding:9px 2px}
+    .dose span{min-width:0}.brand{font-size:16px}.intro{margin:18px 0}
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><b>OF</b> OpenFactory</div>
+    <span>Virtual equipment &middot; Read only</span>
+  </header>
+  <div class="row intro">
+    <h1>Fill station</h1>
+    <div class="actions">
+      {% if pinned %}<a href="{{ url_for('station') }}">Follow latest order</a>
+      {% else %}<small>Latest order &middot; Updates every 5 seconds</small>{% endif %}
+    </div>
+  </div>
+  {% if not job %}
+    <section class="panel">
+      <h2>Waiting for the first order</h2>
+      <p>Submit a virtual fill on the customer website. A recipe preview stays in the customer’s browser.</p>
+    </section>
+  {% else %}
+    {% set order = job.order %}
+    {% set report = job.report %}
+    <section class="panel">
+      <div class="row">
+        <code id="order-id">{{ order.order_id }}</code>
+        <span id="status" class="pill {{ job.status }}">{{ job.status }}</span>
+      </div>
+      <p class="meta">Received {{ job.received[:19]|replace('T',' ') }} UTC
+        {% if not pinned %} &middot; <a href="{{ url_for('station',key=order.order_id) }}">Keep this order open</a>{% endif %}
+      </p>
+      <dl>
+        <div><dt>Customer label</dt><dd>{{ order.label_text }}</dd></div>
+        <div><dt>Requested color</dt><dd><i style="background:{{ order.color_hex }}"></i>{{ order.color_hex }}</dd></div>
+        <div><dt>Target volume</dt><dd>{{ order.volume_ml }} mL</dd></div>
+        <div><dt>Recorded volume</dt><dd id="actual">{% if report and report.volume_ml is number %}{{ "%g"|format(report.volume_ml) }} mL{% else %}Unconfirmed{% endif %}</dd></div>
+      </dl>
+      <p>{{ job.station or "Awaiting station assignment" }}
+        {% if job.note %} &middot; {{ job.note }}{% endif %}
+        {% for event in job.events %} &middot; {{ event.status }} {{ event.recorded_at[11:19] }} UTC{% endfor %}
+      </p>
+      {% if job.status == "UNKNOWN" %}
+        <p class="note">The outcome is unconfirmed. Review this order before any further dispatch.</p>
+      {% elif job.status == "FAULT" %}
+        <p class="note">{{ report.fault if report and report.fault else "The fill did not meet the completion conditions." }} The queue is on hold.</p>
+      {% elif job.status == "REJECTED" %}
+        <p class="note">The station did not run this order.</p>
+      {% endif %}
+    </section>
+    <div class="grid">
+      <section class="panel">
+        <h2>Station record</h2>
+        {% if report %}
+          <p>Final outputs &middot; Belt {{ output(report.belt_on) }} &middot; Pump {{ output(report.pump_on) }}</p>
+          {% if report.scans %}
+          <table aria-label="Recorded simulation scans">
+            <thead><tr><th>Scan</th><th>Bottle</th><th>I2</th><th>Belt</th><th>Pump</th><th>Volume</th></tr></thead>
+            <tbody>
+            {% for scan in report.scans %}
+              <tr>
+                <td>{{ scan.step }}</td>
+                <td>{{ {'sensor_1':'At I1','sensor_2':'At I2','empty':'Absent','entry':'Entry'}.get(scan.position, 'Unknown') }}</td>
+                <td>{{ 'Present' if scan.i2_present is true else 'Clear' if scan.i2_present is false else '?' }}</td>
+                <td>{{ output(scan.belt_on) }}</td><td>{{ output(scan.pump_on) }}</td>
+                <td><div class="dose">
+                  <div class="track" aria-hidden="true"><b style="width:{{ 100 * scan.volume_ml / order.volume_ml }}%"></b></div>
+                  <span>{{ "%g"|format(scan.volume_ml) }} mL</span>
+                </div></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+          <p class="note">Each row shows a simulation step. The final outputs above include any shutdown after the last scan.</p>
+          {% else %}<p>No scans were recorded.</p>{% endif %}
+        {% elif job.status in ('RECEIVED','DISPATCHING','ACCEPTED','RUNNING') %}
+          <p>Waiting for the station report. Scans appear together when the virtual run ends.</p>
+        {% else %}
+          <p>No matching station report is available for this order.</p>
+        {% endif %}
+      </section>
+      <aside class="panel">
+        <h2>Recent orders</h2>
+        {% for item in recent %}
+          <a class="recent" {% if item.order_id == order.order_id %}aria-current="true"{% endif %}
+             href="{{ url_for('station',key=item.order_id) }}">
+            <code>{{ item.order_id }}</code><span class="pill {{ item.status }}">{{ item.status }}</span>
+          </a>
+        {% endfor %}
+      </aside>
+    </div>
+  {% endif %}
+  <footer>Virtual volume test only. Color and label are requested specifications. All readings come from the saved order record.</footer>
+</main>
+</body>
+</html>
