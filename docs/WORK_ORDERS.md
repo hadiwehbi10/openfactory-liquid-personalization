@@ -3,7 +3,8 @@
 A work order describes the product the customer wants. It travels with
 one ID so the dispatcher, station and customer can refer to the same job.
 The offline implementation validates, previews and registers a request.
-The website still previews orders separately.
+The regular deployment offers recipe previews. Demo 5 adds explicit submission
+to a virtual station in a separate local website.
 
 ## Demo 1. Validate LAB-001 offline
 
@@ -72,7 +73,7 @@ Use get(order_id) for read-only status queries. An unknown ID returns None.
 ## Storage and identity
 
 RECEIVED means the request was saved. It says nothing about station
-acceptance or physical execution. The website is still preview-only.
+acceptance or physical execution. The regular website stays preview-only.
 The future submit action must reuse the same ID across retries. A fresh
 ID on each click could create multiple orders for the same intended bottle.
 
@@ -200,3 +201,64 @@ FAULT and UNKNOWN keep the station occupied. A crash can also leave an
 ACCEPTED or RUNNING order in the register. Reconcile those orders before
 further operation. The demo deletes its temporary database on exit, so
 it provides no long-term archive or protection across separate demo runs.
+
+## Demo 5. Submit a virtual fill from the website
+
+**Question.** Can a customer specify a product and see what happened to that
+order without choosing a controller or sending commands to equipment?
+
+Use the VS Code Bash terminal in the liquid personalization repository on
+`feat/manufacturing-work-orders`. Keep the digital twin repository beside it
+on `feat/integrated-virtual-station`. Docker needs the existing local images
+`liquid-personalization-app:lab-20261102` and `opcua-gateway:latest`.
+The launcher copies selected files from both working trees at startup.
+No lab equipment or running OpenFactory services are needed.
+
+```bash
+bash scripts/customer_demo.sh
+docker exec -w /tmp ofa-customer-web python -B -m unittest discover -s tests -p 'test_customer_orders.py'
+```
+
+1. Open [the customer website](http://127.0.0.1:14026/). In a dev container,
+   forward port 14026 from the VS Code Ports tab if needed. Use the same
+   forwarded address throughout the demo so the browser keeps its cookie.
+2. Leave Sample 1, #33AAFF and 250 mL selected. Click **Preview recipe**.
+   Note the ID. Refreshing this page leaves the order unsubmitted.
+3. Click **Submit virtual fill**. The receipt keeps the same ID and checks
+   for updates every three seconds. Fast jobs can skip intermediate states
+   on screen. Expect **COMPLETE**, 250 mL simulated, conveyor stopped and pump off.
+4. Refresh the receipt and reopen it through **My orders**. Both actions
+   display the stored result. A new preview creates a different ID, even
+   for an identical product.
+5. After the last order finishes, stop the demo. Restart with the same
+   launch command to see recent receipts in this browser.
+
+```bash
+bash scripts/customer_demo.sh stop
+```
+
+### Where to look
+
+- [Customer routes](../src/liquid_personalization_app/customer.py) validate the
+  product and hold one draft in a signed browser session. The demo limits labels
+  to 80 characters. Only the explicit submit action registers an order.
+  Repeated submissions of that ID share one record.
+- [The worker](../examples/customer_worker.py) selects the oldest eligible
+  request. The MES dispatches FillBottle to a single app-led virtual station
+  using the [Demo 4 backend](../examples/virtual_fill_demo.py) with a bottle.
+  Only equipment signals travel over local OPC UA. The worker has no external
+  network. The web process and worker share a SQLite register in Docker volume
+  `ofa-customer-orders-v1`. This demo bypasses the OpenFactory gateway.
+- [The receipt](../src/liquid_personalization_app/templates/order_status.html)
+  reads the stored report. COMPLETE covers virtual volume only. Mixing and
+  printing remain proposed steps. The signed session retains the latest ten
+  receipt links. Use sample data on this local development server.
+
+### If a receipt stays pending
+
+Keep the order ID. Check `docker logs --tail 30 ofa-customer-twin` and
+`docker logs --tail 30 ofa-customer-web`. A FAULT, an UNKNOWN outcome or
+an interrupted reservation or run holds the queue for review. Restarting
+does not replay claimed jobs. Unclaimed RECEIVED orders remain eligible.
+Stopping the demo keeps the register and session key. Stop and start again
+after source changes to refresh the copied files.

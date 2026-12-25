@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <title>Virtual Work Order Created</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Recipe preview | OpenFactory</title>
     <style>
       :root {
         --background: #f8fafc;
@@ -297,6 +298,12 @@
           gap: 4px;
         }
       }
+      .card { min-width:0; overflow-wrap:anywhere; }
+      .button { border:0; font-size:1rem; cursor:pointer; }
+      .button-primary:hover { background:var(--primary-dark); }
+      .actions { align-items:center; }
+      .actions form { margin:0; }
+      @media (max-width:540px) { .page { padding:24px 16px; } .card { padding:18px; } }
     </style>
   </head>
 
@@ -308,16 +315,22 @@
           <div>OpenFactory Virtual Factory</div>
         </div>
 
-        <div class="status">Work Order Created</div>
+        <div class="status">Recipe preview</div>
       </header>
 
       <section class="hero">
-        <div class="eyebrow">Virtual production order</div>
-        <h1>Recipe and production sequence generated.</h1>
-        <p class="lead">
-          The personalized product request was converted into a first virtual
-          liquid recipe and an execution sequence for the future OpenFactory-controlled line.
-        </p>
+        <div class="eyebrow">Product preview</div>
+        <h1>Review your recipe</h1>
+        <p class="lead">Recipe and production sequence generated. No order has been submitted.</p>
+        {% if virtual %}
+        <p>Order ID <code style="overflow-wrap:anywhere">{{ order_id }}</code></p>
+        <div class="actions">
+          <form action="{{ url_for('submit_order', key=order_id) }}" method="post">
+            <button type="submit" class="button button-primary">Submit virtual fill</button>
+          </form>
+          <a class="button button-secondary" href="{{ url_for('index') }}">Start over</a>
+        </div>
+        {% endif %}
       </section>
 
       <section class="grid">
@@ -331,7 +344,7 @@
 
           <div class="summary-row">
             <div class="summary-label">Volume</div>
-            <div class="summary-value">{{ volume_ml }} ml</div>
+            <div class="summary-value">{{ volume_ml }} mL</div>
           </div>
 
           <div class="summary-row">
@@ -342,8 +355,7 @@
           <div class="color-preview" aria-label="Selected color preview"></div>
 
           <div class="note">
-            This is still a virtual order. No physical pumps, conveyor, or sensors
-            are controlled in this first prototype.
+            {% if virtual %}Submitting runs a virtual volume fill only. Mixing and printing are outside this demonstration.{% else %}This page previews a recipe only. It cannot start equipment.{% endif %}
           </div>
         </div>
 
@@ -366,7 +378,7 @@
                     Red
                   </div>
                 </td>
-                <td>{{ recipe.red_ml }} ml</td>
+                <td>{{ recipe.red_ml }} mL</td>
               </tr>
 
               <tr>
@@ -376,7 +388,7 @@
                     Green
                   </div>
                 </td>
-                <td>{{ recipe.green_ml }} ml</td>
+                <td>{{ recipe.green_ml }} mL</td>
               </tr>
 
               <tr>
@@ -386,7 +398,7 @@
                     Blue
                   </div>
                 </td>
-                <td>{{ recipe.blue_ml }} ml</td>
+                <td>{{ recipe.blue_ml }} mL</td>
               </tr>
 
               <tr>
@@ -396,12 +408,12 @@
                     Base / Clear
                   </div>
                 </td>
-                <td>{{ recipe.base_ml }} ml</td>
+                <td>{{ recipe.base_ml }} mL</td>
               </tr>
 
               <tr>
                 <td>Total</td>
-                <td>{{ recipe.total_ml }} ml</td>
+                <td>{{ recipe.total_ml }} mL</td>
               </tr>
             </tbody>
           </table>
@@ -409,8 +421,9 @@
       </section>
 
       <section class="card" style="margin-top: 24px;">
-        <h2>Virtual Production Sequence</h2>
+        <h2>Proposed production sequence</h2>
 
+        <p>The steps below describe the planned line. They are not execution results.</p>
         <ol class="sequence">
           {% for step in production_steps %}
             <li>{{ step }}</li>
@@ -418,8 +431,8 @@
         </ol>
 
         <div class="actions">
-          <a class="button button-primary" href="./">Create another order</a>
-          <a class="button button-secondary" href="health">Check app health</a>
+          {% if not virtual %}<a class="button button-primary" href="./">Create another preview</a>
+          <a class="button button-secondary" href="health">Check app health</a>{% endif %}
         </div>
       </section>
     </main>

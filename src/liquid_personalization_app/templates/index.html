@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>OpenFactory Liquid Personalization</title>
     <style>
       :root {
@@ -240,6 +241,10 @@
           margin-bottom: 34px;
         }
       }
+      .recent { margin-top:26px; display:grid; gap:10px; }
+      .recent a { color:var(--primary-dark); font-family:monospace; overflow-wrap:anywhere; }
+      .hero > * { min-width:0; }
+      @media (max-width: 540px) { .page { padding:24px 16px; } .order-card { padding:20px; } }
     </style>
   </head>
 
@@ -251,55 +256,55 @@
           <div>OpenFactory Virtual Factory</div>
         </div>
 
-        <div class="status">Prototype App</div>
+        <div class="status">{{ "Virtual station" if virtual else "Recipe preview" }}</div>
       </header>
 
       <section class="hero">
         <div>
-          <div class="eyebrow">Personalized production workflow</div>
+          <div class="eyebrow">Liquid personalization</div>
 
-          <h1>Design a custom liquid product order.</h1>
+          <h1>Design your bottle.</h1>
 
           <p class="lead">
-            This OpenFactory app converts a user-defined product request into a
-            first virtual recipe and production sequence for a personalized liquid
-            production line.
+            Choose a color, bottle size and label. Review your recipe
+            {% if virtual %}before sending one bottle to the virtual filling station.{% else %}and the proposed production steps.{% endif %}
           </p>
 
           <div class="concept-card">
-            <h2>What this prototype does</h2>
-
+            <h2>How it works</h2>
             <div class="workflow">
               <div class="workflow-step">
                 <div class="step-number">1</div>
                 <div>
-                  <div class="step-title">User creates a product order</div>
-                  <div class="step-description">
-                    The customer chooses a target color, bottle volume, and label text.
-                  </div>
+                  <div class="step-title">Preview your recipe</div>
+                  <div class="step-description">See the estimated amounts of red, green, blue and clear base.</div>
                 </div>
               </div>
-
+              {% if virtual %}
               <div class="workflow-step">
                 <div class="step-number">2</div>
                 <div>
-                  <div class="step-title">App computes the recipe</div>
-                  <div class="step-description">
-                    RGB and volume are converted into red, green, blue, and base liquid quantities.
-                  </div>
+                  <div class="step-title">Submit one virtual fill</div>
+                  <div class="step-description">The station simulates bottle movement and total volume. Color mixing and printing are preview only.</div>
                 </div>
               </div>
-
               <div class="workflow-step">
                 <div class="step-number">3</div>
                 <div>
-                  <div class="step-title">Virtual work order is generated</div>
-                  <div class="step-description">
-                    The order is translated into a production sequence for the future factory.
-                  </div>
+                  <div class="step-title">Track your order</div>
+                  <div class="step-description">Use your order ID to check the result in this browser.</div>
                 </div>
               </div>
+              {% endif %}
             </div>
+            {% if recent %}
+            <div class="recent">
+              <strong>Recent orders in this browser</strong>
+              {% for key in recent %}
+              <a href="{{ url_for('order_status', key=key) }}">{{ key }}</a>
+              {% endfor %}
+            </div>
+            {% endif %}
           </div>
         </div>
 
@@ -309,13 +314,13 @@
 
           <form method="post" action="order">
             <label for="color">Target color</label>
-            <input id="color" name="color" type="color" value="#7840c8" required>
+            <input id="color" name="color" type="color" value="#33aaff" required>
 
             <label for="volume_ml">Volume</label>
             <select id="volume_ml" name="volume_ml" required>
-              <option value="100">100 ml</option>
-              <option value="250" selected>250 ml</option>
-              <option value="500">500 ml</option>
+              <option value="100">100 mL</option>
+              <option value="250" selected>250 mL</option>
+              <option value="500">500 mL</option>
             </select>
 
             <label for="label_text">Label text</label>
@@ -323,15 +328,15 @@
               id="label_text"
               name="label_text"
               type="text"
-              value="Hadi Custom Mix"
+              value="Sample 1"
+              {% if virtual %}maxlength="80"{% endif %}
               required
             >
 
-            <button type="submit">Create Virtual Work Order</button>
+            <button type="submit">Preview recipe</button>
 
             <div class="hint">
-              No physical hardware is controlled yet. This first version creates
-              the virtual product recipe and work order.
+              Previewing a recipe does not submit an order.
             </div>
           </form>
         </div>

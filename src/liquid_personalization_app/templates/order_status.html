@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if pending %}<meta http-equiv="refresh" content="3">{% endif %}
+  <title>{{ order.order_id }} | Virtual fill</title>
+  <style>
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100vh; font:16px/1.5 Arial,sans-serif; color:#142039;
+      background:radial-gradient(circle at top left,#e6efff,transparent 42%),#f6f9fd }
+    main { max-width:860px; margin:auto; padding:36px 22px }
+    header,.brand,.row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+    .brand { color:#1d4ed8; font-weight:800; font-size:1.2rem }
+    .brand span { background:#2563eb; color:white; padding:6px 8px; border-radius:11px }
+    a { color:#1d4ed8; font-weight:700 }
+    article { margin-top:38px; background:white; border:1px solid #dae3ef; border-radius:24px;
+      padding:clamp(18px,4vw,36px); box-shadow:0 18px 60px #173a6d10; overflow-wrap:anywhere }
+    h1 { font-size:clamp(1.8rem,5vw,2.7rem); line-height:1.1; letter-spacing:-.04em; margin:22px 0 10px }
+    p,dt { color:#52647b; margin:0 }
+    code { color:#475975; font-weight:bold }
+    .tag { background:#edf4ff; color:#1d4ed8; padding:6px 12px; border-radius:20px;
+      font-size:.8rem; font-weight:800; letter-spacing:.05em }
+    .COMPLETE { color:#09604a; background:#ddf8ed }
+    .UNKNOWN,.FAULT,.REJECTED { color:#923f0b; background:#fff1dd }
+    dl { margin:28px 0; display:grid; grid-template-columns:2fr 1fr 1fr; gap:18px;
+      padding:20px 0; border-block:1px solid #e2e8f0 }
+    dt { font-size:.9rem }
+    dd { margin:4px 0 0; font-weight:700 }
+    .swatch { background:{{ order.color_hex }}; border:1px solid #0002; display:inline-block;
+      width:17px; height:17px; border-radius:50%; vertical-align:middle; margin-right:8px }
+    .volume { font-size:2rem; font-weight:bold; letter-spacing:-.035em }
+    .result { padding:18px; background:#f2f7ff; border-radius:16px; margin-bottom:20px }
+    .action { display:inline-block; text-decoration:none; border-radius:12px; padding:11px 16px;
+      color:white; background:#2563eb }
+    .fine { margin-top:18px; font-size:.9rem }
+    @media(max-width:550px){ dl {grid-template-columns:1fr 1fr} dl div:first-child { grid-column:span 2 }
+      main {padding:22px 14px} article {margin-top:24px} }
+  </style>
+</head>
+<body>
+{% set status = record.status %}
+<main>
+  <header>
+    <div class="brand"><span>OF</span> OpenFactory Virtual Factory</div>
+    <a href="{{ url_for('index') }}">My orders</a>
+  </header>
+  <article>
+    <div class="row">
+      <code id="order-id">{{ order.order_id }}</code>
+      <span id="status" class="tag {{ status }}">{{ status }}</span>
+    </div>
+    {% if status == "COMPLETE" %}
+      <h1>Virtual fill complete</h1>
+      <p>The bottle reached the filling point and the pump stopped at the requested volume.</p>
+    {% elif status == "FAULT" %}
+      <h1>Virtual fill stopped</h1>
+      <p>The station reported a fault. Contact the operator with your order ID.</p>
+    {% elif status == "UNKNOWN" %}
+      <h1>Fill outcome unconfirmed</h1>
+      <p>Keep this order ID and contact the operator before placing another order.</p>
+    {% elif status == "REJECTED" %}
+      <h1>Order declined</h1><p>The virtual station could not accept this request.</p>
+    {% elif status == "RUNNING" %}
+      <h1>Virtual fill in progress</h1><p>The station is processing your bottle.</p>
+    {% elif status == "ACCEPTED" %}
+      <h1>Order accepted</h1><p>The station has accepted your request.</p>
+    {% elif status == "DISPATCHING" %}
+      <h1>Waiting for confirmation</h1><p>Your request has been reserved for the station.</p>
+    {% else %}
+      <h1>Order received</h1><p>Your order is waiting for the virtual station.</p>
+    {% endif %}
+    <dl>
+      <div><dt>Bottle label</dt><dd>{{ order.label_text }}</dd></div>
+      <div><dt>Requested color</dt><dd><span class="swatch"></span>{{ order.color_hex }}</dd></div>
+      <div><dt>Target volume</dt><dd>{{ order.volume_ml }} mL</dd></div>
+    </dl>
+    {% if status in ("COMPLETE", "FAULT") and evidence.volume_ml is defined %}
+      <div class="result">
+        <p>Simulated volume</p>
+        <div class="volume">{{ "%g"|format(evidence.volume_ml) }} mL</div>
+        {% if status == "COMPLETE" %}
+          <p>Conveyor stopped &middot; Pump off</p>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if pending %}
+      <p>This page checks for updates every three seconds. If the status stays unchanged, keep your ID and contact the operator.</p>
+    {% elif status == "COMPLETE" or status == "REJECTED" %}
+      <a class="action" href="{{ url_for('index') }}">Design another bottle</a>
+    {% endif %}
+    <p class="fine">Virtual volume test only. Color and label are product specifications. No physical equipment is connected.</p>
+  </article>
+</main>
+</body>
+</html>

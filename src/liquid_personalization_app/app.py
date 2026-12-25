@@ -8,7 +8,7 @@ from flask import Flask, jsonify, render_template, request
 from openfactory.apps.ofa_flask_app import OpenFactoryFlaskApp
 from openfactory.kafka import KSQLDBClient
 
-from liquid_personalization_app.recipe import calculate_recipe
+from liquid_personalization_app.customer import install_customer_routes
 from liquid_personalization_app.r4_review import R4Review
 from liquid_personalization_app.pwm_review import ScopeReview
 from liquid_personalization_app.station import get_station_backend
@@ -30,54 +30,8 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
         # CUSTOMER INTERFACE
         # ==========================================================
 
-        @self.app.get("/")
-        def index() -> str:
-            return render_template("index.html")
-
-        @self.app.post("/order")
-        def create_order() -> str:
-            color_hex = request.form["color"]
-            volume_ml = float(
-                request.form["volume_ml"]
-            )
-            label_text = request.form["label_text"]
-
-            red, green, blue = _hex_to_rgb(
-                color_hex
-            )
-
-            recipe = calculate_recipe(
-                red=red,
-                green=green,
-                blue=blue,
-                total_volume_ml=volume_ml,
-            )
-
-            production_steps = [
-                "Create personalized product order",
-                "Feed empty bottle into conveyor",
-                "Move bottle to filling station",
-                "Detect bottle presence",
-                (
-                    "Dispense red, green, blue, and "
-                    "base liquid according to recipe"
-                ),
-                "Move bottle to labeling station",
-                "Apply or print custom label",
-                "Mark order as complete",
-            ]
-
-            return render_template(
-                "order_result.html",
-                color_hex=color_hex,
-                red=red,
-                green=green,
-                blue=blue,
-                volume_ml=volume_ml,
-                label_text=label_text,
-                recipe=recipe,
-                production_steps=production_steps,
-            )
+        # This deployment stays preview-only, including in real station mode.
+        install_customer_routes(self.app)
 
         # ==========================================================
         # FACTORY PLAYGROUND
@@ -177,37 +131,6 @@ class LiquidPersonalizationApp(OpenFactoryFlaskApp):
             return {
                 "status": "ok",
             }
-
-
-def _hex_to_rgb(
-    color_hex: str,
-) -> tuple[int, int, int]:
-    """Convert a hex color string to RGB values."""
-
-    normalized = color_hex.lstrip("#")
-
-    if len(normalized) != 6:
-        raise ValueError(
-            "color_hex must contain "
-            "6 hexadecimal characters"
-        )
-
-    red = int(
-        normalized[0:2],
-        16,
-    )
-
-    green = int(
-        normalized[2:4],
-        16,
-    )
-
-    blue = int(
-        normalized[4:6],
-        16,
-    )
-
-    return red, green, blue
 
 
 def create_app(

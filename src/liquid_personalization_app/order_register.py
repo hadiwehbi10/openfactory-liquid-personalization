@@ -229,3 +229,16 @@ class OrderRegister:
                      recorded_at=row["recorded_at"], evidence=json.loads(row["evidence_json"]))
                 for row in rows
             ]
+
+    def next_received(self) -> str | None:
+        """Find work in a dedicated virtual queue. reserve_dispatch still arbitrates."""
+        with closing(self._connect()) as db:
+            row = db.execute("""
+                SELECT order_id FROM work_orders
+                WHERE status = 'RECEIVED' AND NOT EXISTS (
+                    SELECT 1 FROM work_orders
+                    WHERE status NOT IN ('RECEIVED', 'REJECTED', 'COMPLETE')
+                )
+                ORDER BY received_at, rowid LIMIT 1
+            """).fetchone()
+            return row[0] if row else None
