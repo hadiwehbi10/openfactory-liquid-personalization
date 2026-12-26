@@ -10,7 +10,13 @@ test -f "$twin/simulation/fill_control.py" || {
 options=()
 entry=examples/virtual_fill_demo.py
 extra=()
-if [[ ${1:-} == --compare || ${1:-} == --interruptions ]]; then
+app_extra=()
+if [[ ${1:-} == --contract ]]; then
+  shift
+  entry=examples/station_contract.py
+  app_extra=(examples/station_contract.py examples/customer_worker.py
+    src/liquid_personalization_app/station/{__init__,base,simulator,openfactory_station}.py)
+elif [[ ${1:-} == --compare || ${1:-} == --interruptions ]]; then
   study=$1
   shift
   options=(--user 1000:1000 -v ofa-customer-orders-v1:/data:ro -v ofa-fill-comparisons-v1:/reports)
@@ -28,7 +34,7 @@ fi
 tar -cf - \
   src/liquid_personalization_app/{__init__,recipe,work_order,order_register,mes,fill_station,control_comparison,interruption_evidence}.py \
   examples/{virtual_fill_demo,compare_customer_order,interrupt_customer_order}.py examples/LAB-001.json \
-  -C "$twin" digital_twin.py mock_values.yml "${extra[@]}" \
+  "${app_extra[@]}" -C "$twin" digital_twin.py mock_values.yml "${extra[@]}" \
   examples/{opta_lab_source,station_extension,sensor_polarity}.yml \
   simulation/{__init__,bottle_line,fill_control,pump,sensor_semantics,station_opcua,virtual_station}.py |
 docker run --rm -i --pull=never --network none \

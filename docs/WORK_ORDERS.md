@@ -440,3 +440,26 @@ research trace afterward. It does not imply real-time visibility during loss.
   timestamp. Demo 7 results are kept separately. These are deterministic
   virtual cases without physical equipment, timing benchmarks or automatic
   recovery.
+
+## Can this station execute the order?
+
+Run `bash scripts/run_virtual_fill.sh --contract` with the integrated twin
+checked out alongside this repository. The demo uses the customer worker
+and a fresh temporary register for each copy of LAB-001.
+
+| Station input | Decision | Evidence |
+| --- | --- | --- |
+| Virtual station with bottle | COMPLETE | 250 mL at I2, belt and pump off |
+| Virtual station without bottle | FAULT | 0 mL, pump never started |
+| OpenFactory adapter with an offline Opta fixture | REJECTED | No execution events |
+
+Each `FillBackend` declares supported volumes and recipe versions and provides
+an execution method. The MES checks support before dispatch. The worker only
+executes a request it has just accepted. Reopening a register does not restart
+an accepted job. An unresolved acceptance needs reconciliation.
+
+The Opta fixture reports availability and exposes sensor and relay values.
+Those signals alone cannot establish a measured fill. The adapter therefore
+declares no supported fills and refuses direct execution. The customer site
+continues to use the virtual station. This test neither connects to the lab
+nor verifies physical dispensing.

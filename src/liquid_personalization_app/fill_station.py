@@ -2,9 +2,9 @@
 
 from dataclasses import asdict, dataclass
 from math import isfinite
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Protocol
 
-from .mes import Capabilities, FillBottle, StationReply
+from .mes import Capabilities, FillBottle, StationReply, dispatch
 from .order_register import OrderRecord, OrderRegister
 
 
@@ -31,6 +31,15 @@ class FillReport:
         return "COMPLETE"
 
 
+class FillBackend(Protocol):
+    """Keep the equipment capability declaration with its execution method."""
+
+    @property
+    def capabilities(self) -> Capabilities: ...
+
+    async def execute(self, job: FillBottle) -> FillReport: ...
+
+
 class FillStationApp:
     """Accept the MES request first. Execute only after durable acknowledgement."""
 
@@ -39,6 +48,19 @@ class FillStationApp:
         self.capabilities = capabilities
         self.execute = execute
         self._pending: FillBottle | None = None
+
+    @classmethod
+    def from_backend(cls, backend: FillBackend) -> "FillStationApp":
+        return cls(backend.capabilities, backend.execute)
+
+    async def process_received(self, register: OrderRegister, key: str) -> OrderRecord:
+        """Execute only the request this instance has just accepted."""
+        if self._pending is not None:
+            raise RuntimeError("Station already has a pending request")
+        decision = dispatch(register, key, self)
+        if decision.status == "ACCEPTED" and self._pending is not None:
+            return await self.run(register)
+        return decision
 
     def submit(self, request: FillBottle) -> StationReply:
         caps = self.capabilities

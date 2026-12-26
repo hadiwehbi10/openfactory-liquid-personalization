@@ -19,10 +19,11 @@ implement a local safety watchdog, or guarantee data freshness.
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from openfactory.assets import Asset
-from openfactory.kafka import KSQLDBClient
+if TYPE_CHECKING:
+    from liquid_personalization_app.fill_station import FillReport
+    from liquid_personalization_app.mes import Capabilities, FillBottle
 
 from liquid_personalization_app.station.base import StationState, StationUnavailable
 
@@ -55,6 +56,9 @@ class OpenFactoryStation:
             self._asset = asset
             return
 
+        from openfactory.assets import Asset
+        from openfactory.kafka import KSQLDBClient
+
         self._asset = Asset(
             self.ASSET_UUID,
             ksqlClient=KSQLDBClient(
@@ -71,6 +75,17 @@ class OpenFactoryStation:
                 "ASSET_ROUTER_URL"
             ),
         )
+
+    @property
+    def capabilities(self) -> Capabilities:
+        """Manual I/O does not establish support for a measured fill."""
+        from liquid_personalization_app.mes import Capabilities
+
+        return Capabilities(self.ASSET_UUID, frozenset(), frozenset())
+
+    async def execute(self, job: FillBottle) -> FillReport:
+        """Also refuse direct execution if a caller bypasses dispatch."""
+        raise StationUnavailable("Physical dosing and volume feedback are unverified")
 
     @staticmethod
     def _sensor_detected(raw_value: Any) -> bool:

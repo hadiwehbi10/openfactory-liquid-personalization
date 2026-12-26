@@ -1,7 +1,7 @@
 """Run real MES code against a generated, isolated OPC UA twin. One bottle per trial."""
 
 import asyncio
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,6 +21,17 @@ from liquid_personalization_app.work_order import RECIPE_VERSION, WorkOrder
 CAPS = Capabilities("VIRTUAL-FILL-1", frozenset({100, 250, 500}), frozenset({RECIPE_VERSION}))
 FLOW = 50
 LOOPBACK = "opc.tcp://127.0.0.1:48630/station/"
+
+
+@dataclass(frozen=True)
+class VirtualFillBackend:
+    """The isolated customer path always uses the app-led controller."""
+
+    supply_bottle: bool = True
+    capabilities = CAPS
+
+    async def execute(self, job: FillBottle) -> FillReport:
+        return await execute(job, supply_bottle=self.supply_bottle)
 
 
 async def execute(job: FillBottle, *, supply_bottle: bool) -> FillReport:
@@ -106,7 +117,7 @@ async def run_control(job: FillBottle, *, supply_bottle: bool, mode: str,
 async def trial(path: Path, order: WorkOrder, supply_bottle: bool) -> None:
     key = order.order_id
     register = OrderRegister(path)
-    station = FillStationApp(CAPS, lambda job: execute(job, supply_bottle=supply_bottle))
+    station = FillStationApp.from_backend(VirtualFillBackend(supply_bottle))
     initial = register.register(order)
     accepted = dispatch(register, key, station)
     if not initial.created or accepted.status != "ACCEPTED":
