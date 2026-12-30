@@ -222,6 +222,10 @@
           <p class="note">The PLC controlled the belt and pump. This is the final state confirmed through OpenFactory. Individual scans are recorded at the virtual station.</p>
           {% else %}<p>Receipt unavailable</p>{% endif %}
           {% elif report.scans %}
+          {% if job.station == "VIRTUAL-APP-FILL-001" %}
+          <h3>OpenFactory · App-led virtual fill</h3>
+          <p class="note">The app controls the belt and pump. Each row shows the confirmed state after one simulated step and any commands it triggered.</p>
+          {% endif %}
           <table aria-label="Recorded simulation scans">
             <thead><tr><th>Scan</th><th>Bottle</th><th>I2</th><th>Belt</th><th>Pump</th><th>Volume</th></tr></thead>
             <tbody>
