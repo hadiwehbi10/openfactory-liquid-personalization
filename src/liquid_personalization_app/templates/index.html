@@ -256,7 +256,7 @@
           <div>OpenFactory Virtual Factory</div>
         </div>
 
-        <div class="status">{{ "Virtual station" if virtual else "Recipe preview" }}</div>
+        <div class="status">{% if config.SDK_DEMO %}OpenFactory · Virtual PLC{% else %}{{ "Virtual station" if virtual else "Recipe preview" }}{% endif %}</div>
       </header>
 
       <section class="hero">
@@ -318,9 +318,9 @@
 
             <label for="volume_ml">Volume</label>
             <select id="volume_ml" name="volume_ml" required>
-              <option value="100">100 mL</option>
+              {% if not config.SDK_DEMO %}<option value="100">100 mL</option>{% endif %}
               <option value="250" selected>250 mL</option>
-              <option value="500">500 mL</option>
+              {% if not config.SDK_DEMO %}<option value="500">500 mL</option>{% endif %}
             </select>
 
             <label for="label_text">Label text</label>

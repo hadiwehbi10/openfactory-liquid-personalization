@@ -1,6 +1,7 @@
 """Opt-in virtual customer website. No playground routes or hardware adapters."""
 
 from pathlib import Path
+import os
 from secrets import token_bytes
 
 from flask import Flask
@@ -9,7 +10,7 @@ from liquid_personalization_app.customer import install_customer_routes
 from liquid_personalization_app.order_register import OrderRegister
 
 
-def create_site(folder: Path) -> Flask:
+def create_site(folder: Path, *, sdk_demo=False) -> Flask:
     key = folder / "customer.key"
     if not key.exists():
         with key.open("xb") as stream:
@@ -22,9 +23,17 @@ def create_site(folder: Path) -> Flask:
                       SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=8192,
                       SESSION_REFRESH_EACH_REQUEST=False)
     install_customer_routes(app, OrderRegister(folder / "virtual.sqlite3"))
+    if sdk_demo:
+        from flask import abort, request
+        app.config.update(SDK_DEMO=True, SESSION_COOKIE_NAME="ofa_sdk_customer")
+
+        @app.before_request
+        def supported_volume():
+            if request.endpoint == "create_order" and request.form.get("volume_ml") != "250":
+                abort(400, "This virtual PLC demo accepts 250 mL only.")
     return app
 
 
 if __name__ == "__main__":
-    create_site(Path("/data/customer")).run(host="0.0.0.0", port=4000,
-                                            debug=False, use_reloader=False)
+    site = create_site(Path("/data/customer"), sdk_demo=os.getenv("OFA_SDK_DEMO") == "1")
+    site.run(host="0.0.0.0", port=4000, debug=False, use_reloader=False)
