@@ -256,7 +256,7 @@
           <div>OpenFactory Virtual Factory</div>
         </div>
 
-        <div class="status">{% if config.SDK_DEMO %}OpenFactory · {{ "App-led virtual fill" if config.APP_LED else "Virtual PLC" }}{% else %}{{ "Virtual station" if virtual else "Recipe preview" }}{% endif %}</div>
+        <div class="status">{% if config.SDK_DEMO %}OpenFactory · {{ "Hybrid virtual fill" if config.HYBRID else "App-led virtual fill" if config.APP_LED else "Virtual PLC" }}{% else %}{{ "Virtual station" if virtual else "Recipe preview" }}{% endif %}</div>
       </header>
 
       <section class="hero">
